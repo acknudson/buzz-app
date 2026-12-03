@@ -68,7 +68,9 @@ export function markHostKeyEvent(event: Event) {
 }
 
 const MODAL = 'dialog[open], [aria-modal="true"]';
-const SECRET_INPUT = 'input[type="password"]';
+/** Secret fields keep their keys from plugin scopes even when revealed as
+ * plain text: mark them with `data-secret-input`. */
+const SECRET_INPUT = 'input[type="password"], [data-secret-input]';
 type Scope = {
   handler: KeymapScopeHandler;
   ctx: Context;
@@ -110,6 +112,7 @@ export class ShortcutsService extends Service implements Shortcuts {
   private readonly hostListeners = new Set<() => void>();
   private readonly scopes: Scope[] = [];
   private hostReady: readonly HostShortcut[] = Object.freeze([]);
+  private readonly host: Window | undefined;
   constructor(
     ctx: Context,
     host: Window | undefined = typeof window === "undefined"
@@ -118,6 +121,7 @@ export class ShortcutsService extends Service implements Shortcuts {
     overrides?: BindingOverrides,
   ) {
     super(ctx, "shortcuts");
+    this.host = host;
     this.contributions = createContributions<NormalizedShortcut>(ctx);
     const apple = /Mac|iPhone|iPad/.test(host?.navigator.platform ?? "");
     // The effective chord is resolved at match time, so a rebind never requires
@@ -222,19 +226,6 @@ export class ShortcutsService extends Service implements Shortcuts {
       if (event.repeat && !shortcut.repeat) return;
       runShortcut(shortcut);
     };
-    // A non-keyboard request for a host shortcut, such as macOS mouse
-    // back/forward: the chord's own eligibility, outside any editable.
-    this.runHost = (id: string) => {
-      const shortcut = this.hostBindings.get(id);
-      if (
-        !shortcut ||
-        shortcut.local ||
-        !eligibleIn(shortcut, false, modalState(host?.document))
-      )
-        return false;
-      runShortcut(shortcut);
-      return true;
-    };
     // Only xterm needs an early handoff: ordinary editors still handle keys first.
     const terminalKey = (event: Event) =>
       dispatch((event as CustomEvent<KeyboardEvent>).detail);
@@ -253,8 +244,22 @@ export class ShortcutsService extends Service implements Shortcuts {
       };
     });
   }
-  /** Host composition only: runs a host shortcut if it is eligible now. */
-  readonly runHost: (id: string) => boolean;
+  /** Host composition only: runs a host shortcut if it is eligible now, for
+   * a non-keyboard request such as macOS mouse back/forward: the chord's own
+   * eligibility, outside any editable. Plugins use `ctx.commands`. */
+  runHost(id: string): boolean {
+    if (this.ctx.pluginOwner)
+      throw new Error("Only Buzz can run host shortcuts");
+    const shortcut = this.hostBindings.get(id);
+    if (
+      !shortcut ||
+      shortcut.local ||
+      !eligibleIn(shortcut, false, modalState(this.host?.document))
+    )
+      return false;
+    runShortcut(shortcut);
+    return true;
+  }
   snapshot = () => this.contributions.snapshot();
   subscribe = (listener: () => void) => this.contributions.subscribe(listener);
   register(shortcut: Shortcut) {
@@ -277,6 +282,8 @@ export class ShortcutsService extends Service implements Shortcuts {
   }
   /** Host composition only; not part of the injected plugin contract. */
   registerHost(shortcut: HostShortcutDefinition, { local = false } = {}) {
+    if (this.ctx.pluginOwner)
+      throw new Error("Only Buzz can register host shortcuts");
     const entry: HostShortcut = Object.freeze({
       ...normalizeShortcut(shortcut),
       local,

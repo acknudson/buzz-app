@@ -6,7 +6,7 @@ import {
   hasOpenSuggestion,
   observeOverlays,
 } from "../../shared/design-system/overlayLayer";
-import { pluginCallerActive } from "../../plugins/status";
+import { pluginCallerLive } from "../../plugins/status";
 
 export type ActivePane = "main" | "side" | "sidebar" | "other";
 
@@ -111,8 +111,9 @@ export class UiContextService extends Service implements UiContext {
     if (sameSnapshot(this.state.notified, next)) return;
     this.state.notified = this.state.current;
     for (const subscriber of [...this.listeners]) {
-      // A plugin that is starting, stopping or reloading hears nothing.
-      if (!pluginCallerActive(subscriber.ctx)) continue;
+      // A plugin that is starting hears changes, so a snapshot read in apply
+      // is never left behind. A stopped or reloaded one hears nothing.
+      if (!pluginCallerLive(subscriber.ctx)) continue;
       try {
         subscriber.listener();
       } catch (error) {
@@ -155,8 +156,9 @@ export class UiContextService extends Service implements UiContext {
   }
 
   snapshot(): UiContextSnapshot {
-    // A handle kept by an inactive plugin reads nothing live.
-    if (!pluginCallerActive(this.ctx)) return INACTIVE_SNAPSHOT;
+    // A plugin reads live state from apply on. A handle kept after its
+    // plugin stopped or reloaded reads nothing live.
+    if (!pluginCallerLive(this.ctx)) return INACTIVE_SNAPSHOT;
     const next = readSnapshot(this.host?.document);
     if (!sameSnapshot(this.state.current, next)) this.state.current = next;
     return this.state.current;

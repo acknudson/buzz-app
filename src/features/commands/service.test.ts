@@ -49,7 +49,7 @@ describe("CommandsService", () => {
     expect(internalRun).toHaveBeenCalledTimes(1);
   });
 
-  it("refuses a kept handle while the plugin is starting, after it reloads and after it stops", async () => {
+  it("refuses a kept handle while the plugin is starting, after it reloads, and after it stops, even once it is back", async () => {
     const { service, plugin } = setup();
     const run = vi.fn();
     service.registerHost({
@@ -80,6 +80,13 @@ describe("CommandsService", () => {
     expect(r2.canRun("settings.open")).toBe(false);
     expect(r2.run("settings.open")).toBe(false);
     expect(run).toHaveBeenCalledTimes(2);
+
+    // Turned back on at the same revision: the old handle stays dead.
+    const r3 = (await plugin.start("two")).commands;
+    expect(r2.ids()).toEqual([]);
+    expect(r2.run("settings.open")).toBe(false);
+    expect(r3.run("settings.open")).toBe(true);
+    expect(run).toHaveBeenCalledTimes(3);
   });
 
   it("keeps registerHost to Buzz", async () => {
@@ -141,7 +148,8 @@ describe("CommandsService", () => {
     expect(inVisit).toHaveBeenCalledTimes(1);
     dialog.remove();
 
-    // An open popup menu keeps its keys from plugins, not from Buzz.
+    // An open popup menu keeps its keys from plugins, not from Buzz, even
+    // for a command that may run in a modal.
     const portal = document.createElement("div");
     portal.setAttribute("data-base-ui-portal", "");
     const menu = document.createElement("div");
@@ -151,6 +159,7 @@ describe("CommandsService", () => {
     document.body.append(portal);
     expect(ctx.commands.canRun("ordinary")).toBe(false);
     expect(ctx.commands.run("ordinary")).toBe(false);
+    expect(ctx.commands.canRun("in.modal")).toBe(false);
     expect(service.run("ordinary")).toBe(true);
     expect(ordinary).toHaveBeenCalledTimes(1);
     portal.remove();
@@ -160,6 +169,8 @@ describe("CommandsService", () => {
     suggestions.setAttribute("aria-label", "Mention suggestions");
     document.body.append(suggestions);
     expect(ctx.commands.run("ordinary")).toBe(false);
+    expect(ctx.commands.run("in.modal")).toBe(false);
+    expect(inModal).toHaveBeenCalledTimes(1);
     suggestions.remove();
     expect(ctx.commands.run("ordinary")).toBe(true);
     expect(ordinary).toHaveBeenCalledTimes(2);

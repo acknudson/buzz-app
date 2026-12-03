@@ -23,14 +23,26 @@ declare module "@deepseek-ai/cordis" {
 }
 
 /**
+ * Whether a read from `ctx` may see live state: host code (no plugin owner),
+ * or a plugin context that is not disposed, including one still starting. A
+ * handle kept after its plugin stopped or reloaded stays dead, even when the
+ * plugin comes back at the same revision. Without a plugin runtime, plugin
+ * callers are refused.
+ */
+export function pluginCallerLive(ctx: Context): boolean {
+  if (!ctx.pluginOwner) return true;
+  return ctx.fiber.uid !== null && !!ctx.reflect.get("pluginStatus");
+}
+
+/**
  * Whether a service call from `ctx` may act: host code (no plugin owner), or a
- * plugin whose revision is active now. A handle a plugin kept after it
- * stopped, reloaded or while it is still starting is not active. Without a
- * plugin runtime there is no active plugin, so plugin callers are refused.
+ * live plugin context whose revision is active now. A plugin still starting
+ * is not active yet.
  */
 export function pluginCallerActive(ctx: Context): boolean {
   const owner = ctx.pluginOwner;
   if (!owner) return true;
+  if (ctx.fiber.uid === null) return false;
   const status = ctx.reflect.get("pluginStatus");
   return !!status?.isActive(owner.id, owner.revision);
 }

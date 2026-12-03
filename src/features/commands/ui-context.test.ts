@@ -114,6 +114,39 @@ describe("UiContextService", () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it("reads live state from apply and keeps a subscriber started there current", async () => {
+    const { plugin } = setup();
+    const dialog = openModal();
+    const starting = await plugin.starting();
+    const ui = starting.ctx.uiContext;
+    expect(ui.snapshot().modalOpen).toBe(true);
+    const listener = vi.fn();
+    ui.subscribe(listener);
+    dialog.remove();
+    await flushMutations();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(ui.snapshot().modalOpen).toBe(false);
+    await starting.finish();
+    expect(ui.snapshot().modalOpen).toBe(false);
+  });
+
+  it("reads nothing for a kept handle after its plugin stops, even once it is back at the same revision", async () => {
+    const { plugin } = setup();
+    const kept = (await plugin.start("one")).uiContext;
+    const stale = vi.fn();
+    kept.subscribe(stale);
+    await plugin.stop();
+    const current = (await plugin.start("one")).uiContext;
+    const listener = vi.fn();
+    current.subscribe(listener);
+    openModal();
+    await flushMutations();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(stale).not.toHaveBeenCalled();
+    expect(current.snapshot().modalOpen).toBe(true);
+    expect(kept.snapshot().modalOpen).toBe(false);
+  });
+
   it("adds nothing for a kept handle that subscribes after its plugin stopped or reloaded", async () => {
     const { plugin } = setup();
     const r1 = await plugin.start("one");

@@ -11,7 +11,10 @@ import {
 } from "react";
 import { MagnifyingGlassIcon } from "../../shared/design-system/icons/index";
 import { Dialog } from "../../shared/design-system/ui/Dialog";
-import { activeModal } from "../../shared/design-system/overlayLayer";
+import {
+  activeModal,
+  modalState,
+} from "../../shared/design-system/overlayLayer";
 import { Button } from "../../shared/design-system/ui/Button";
 import type { RegisteredPage } from "../../features/pages/service";
 import { communityDestination } from "../../features/communities/destination";
@@ -227,8 +230,15 @@ export function PageSearch({
     };
   }, [services, begin]);
   useEffect(() => {
-    const canSearchConversation = () =>
-      !!currentChannelId && (openRef.current || !activeModal(document));
+    // Search's own dialog, but no other: closed, under the shared modal gate
+    // (a dialog animating closed still counts); open, only while Search is
+    // the topmost modal.
+    const canSearchConversation = () => {
+      if (!currentChannelId) return false;
+      if (!openRef.current) return !modalState(document);
+      const field = input.current;
+      return !!field && !!activeModal(document)?.contains(field);
+    };
     const removeShortcut = services?.shortcuts.registerHost({
       id: CONVERSATION_SEARCH_ID,
       title: "Search this conversation",

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { Context } from "@deepseek-ai/cordis";
 import { expect, it, vi } from "vitest";
 import { ShortcutsService } from "./service";
@@ -487,6 +488,35 @@ it("keeps dispatching when a host id shadows an Object.prototype name or a resol
   expect(b.listeners.size).toBe(0);
 });
 
+it("keeps registerHost and runHost to Buzz", async () => {
+  const b = browser(),
+    root = new Context(),
+    restart = vi.fn();
+  let kept: ShortcutsService | undefined;
+  const runtime = new PluginRuntime(root, async () => ({
+    inject: ["shortcuts"],
+    apply(ctx) {
+      kept = ctx.shortcuts as unknown as ShortcutsService;
+    },
+  }));
+  const service = new ShortcutsService(root, b.host);
+  service.registerHost({ ...shortcut(restart), id: "app-restart" });
+  try {
+    runtime.reconcile([plugin("vim")]);
+    await vi.waitFor(() => expect(kept).toBeDefined());
+    expect(() =>
+      kept?.registerHost({ ...shortcut(), protectFromScopes: true }),
+    ).toThrow(/Only Buzz/);
+    expect(() => kept?.runHost("app-restart")).toThrow(/Only Buzz/);
+    expect(restart).not.toHaveBeenCalled();
+    expect(service.hostSnapshot().map(({ id }) => id)).toEqual(["app-restart"]);
+    expect(service.runHost("app-restart")).toBe(true);
+    expect(restart).toHaveBeenCalledOnce();
+  } finally {
+    await root.fiber.dispose();
+  }
+});
+
 it("exposes host bindings to the host with change notifications", async () => {
   const b = browser(),
     ctx = new Context();
@@ -659,9 +689,11 @@ it("keeps open modals, password fields and recovery chords from keymap scopes", 
     run: reload,
   });
   const plain = { metaKey: false };
-  const element = (selector: string) => ({
-    matches: (candidate: string) => candidate === selector,
-  });
+  const element = (html: string) => {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    return template.content.firstElementChild as Element;
+  };
   try {
     runtime.reconcile([plugin("vim")]);
     await vi.waitFor(() =>
@@ -669,12 +701,14 @@ it("keeps open modals, password fields and recovery chords from keymap scopes", 
     );
     scope.mockClear();
 
-    // The nsec import field is a password input, not a modal.
-    b.key("n", plain, [element('input[type="password"]')]);
+    // The nsec import field is a password input, not a modal, and stays
+    // secret after "Reveal private key" makes it a text input.
+    b.key("n", plain, [element('<input type="password">')]);
+    b.key("n", plain, [element('<input type="text" data-secret-input>')]);
     // Escape inside an open dialog belongs to the dialog.
     const inDialog = b.key("Escape", plain, [
-      element("button"),
-      element('dialog[open], [aria-modal="true"]'),
+      element("<button></button>"),
+      element('<div role="dialog" aria-modal="true"></div>'),
     ]);
     expect(inDialog.defaultPrevented).toBe(false);
     // Any open modal, even with focus outside it.

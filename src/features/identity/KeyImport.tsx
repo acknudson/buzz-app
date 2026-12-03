@@ -201,6 +201,7 @@ export function KeyImport({
                       >
                         <Input
                           type={revealed ? "text" : "password"}
+                          data-secret-input
                           autoComplete="off"
                           autoCorrect="off"
                           autoCapitalize="off"

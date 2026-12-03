@@ -15,8 +15,8 @@ export type CommandDefinition = Readonly<{
   title: string;
   run: () => void | Promise<void>;
   when?: (() => boolean) | undefined;
-  /** May run while a modal dialog is open, and, for plugins, while a popup
-   * menu or composer suggestion list is open. */
+  /** May run while a modal dialog is open. Plugin calls still never run while
+   * a popup menu or composer suggestion list is open. */
   allowInModal?: boolean | undefined;
   /** May run while a navigation-visit dialog is the topmost modal. */
   allowInVisit?: boolean | undefined;
@@ -61,7 +61,7 @@ function commandEligible(
     !(modal === "visit" && command.allowInVisit)
   )
     return false;
-  if (overlay && !command.allowInModal) return false;
+  if (overlay) return false;
   try {
     return !command.when || command.when();
   } catch (error) {
