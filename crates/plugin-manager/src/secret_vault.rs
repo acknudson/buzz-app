@@ -896,8 +896,7 @@ impl Vault {
         &self.custodian
     }
 
-    /// `viewer`'s item, refusing while a sign-out is pending here or after one
-    /// finished since the baseline.
+    /// `viewer`'s item, refusing as [`Self::check`] does.
     fn admit(&self, viewer: &str) -> Result<String> {
         if !valid_hash(&self.home) {
             return Err(Error::Invalid("plugin home"));
@@ -905,13 +904,19 @@ impl Vault {
         if !valid_viewer(viewer) {
             return Err(Error::Invalid("identity"));
         }
+        self.check()?;
+        Ok(account(&self.home, &self.custodian.id, viewer))
+    }
+    /// Refuses while a sign-out is pending here or after one finished since
+    /// the baseline.
+    pub fn check(&self) -> Result<()> {
         if self.custodian.pending()?.is_some() {
             return Err(Error::SigningOut);
         }
         if self.custodian.custody()? != self.custody {
             return Err(Error::Stale);
         }
-        Ok(account(&self.home, &self.custodian.id, viewer))
+        Ok(())
     }
 
     /// The saved credential for `slot` under its current policy. Never creates
