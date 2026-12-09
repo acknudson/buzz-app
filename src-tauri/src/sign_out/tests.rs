@@ -2593,6 +2593,8 @@ fn credentials_that_cant_be_removed_are_left_and_the_sign_out_still_finishes() {
     let instance = boot(&paths, no_agents, |_| Ok(())).unwrap();
     keys.refuse_delete.store(false, Ordering::SeqCst);
     assert_eq!(instance.warning(), Some(LEFT));
+    // That launch uses no saved credentials.
+    assert!(instance.credentials().is_none());
     assert!(keys.has(OWNER_A));
     assert_eq!(intent(&paths), None);
     assert!(!paths.marker.exists());
@@ -2601,6 +2603,7 @@ fn credentials_that_cant_be_removed_are_left_and_the_sign_out_still_finishes() {
     // Never retried, and only that launch says so.
     let instance = boot(&paths, no_agents, |_| panic!("signed out once")).unwrap();
     assert_eq!(instance.warning(), None);
+    assert!(instance.credentials().is_some());
     assert!(keys.has(OWNER_A));
     drop(instance);
 }
