@@ -61,6 +61,7 @@ import {
   latestConversationMessage,
   publicMessageNeighbor,
   ownsSurface,
+  responseAvatarAnchors,
 } from "./message-grouping";
 import { calendarDay } from "../../shared/datetime";
 import { renderedOncePerRender } from "./rendered-once-per-render";
@@ -3061,6 +3062,7 @@ function Timeline({
                     presentation.byRow.get(row.id),
                     "history",
                   )}
+                  responseAvatar={!inside && responseAvatars.has(row.id)}
                   stackPrevious={inside || stacksUnderPrevious}
                   previousOwnsSurface={
                     // Only a directly adjacent row: activity or a title line
