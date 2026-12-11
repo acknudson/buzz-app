@@ -1659,11 +1659,12 @@ async fn cached_media(
     let ticket = cache.ticket();
     // A saved image needs no turn, so a stalled fetch of it holds up nothing.
     // A miss waits for the read already fetching it, which may have saved it.
+    let keys: Vec<Url> = std::iter::once(url.clone()).chain(fallback(&url)).collect();
     let mut turn = None;
-    let mut saved = cache.read(&url, channel.as_deref()).await;
+    let mut saved = cache.read(&keys, channel.as_deref()).await;
     if saved.is_none() {
         turn = cache.turn(&url, channel.as_deref()).await;
-        saved = cache.read(&url, channel.as_deref()).await;
+        saved = cache.read(&keys, channel.as_deref()).await;
     }
     if let Some((kind, body)) = saved {
         return media_headers(kind, false)
@@ -1671,7 +1672,9 @@ async fn cached_media(
             .body(body)
             .map_err(|_| 502);
     }
-    let (_, response) = serve_media(host, fi, url.clone(), None).await?;
+    // Saved under the URL that served it, so a fallback original counts in the
+    // originals' budget and is found by the next read of the same variant.
+    let (url, response) = serve_media(host, fi, url, None).await?;
     if let Some(kind) = saved_kind(&response) {
         let cache = cache.clone();
         let body = response.body().clone();
@@ -2302,19 +2305,32 @@ fn media_request(
     })
 }
 
-/// `url`'s blob, or an older upload's `.thumb.jpg` for its missing
-/// `.thumb.webp`, with the URL that served it.
+/// Variants a relay builds on first request (block/buzz
+/// `docs/media-handling.md`). While building it answers 503 with
+/// `Retry-After: 1`.
+const BUILT_VARIANTS: [&str; 3] = ["emoji.webp", "medium.webp", "large.webp"];
+/// Retries, a second apart, of a variant the relay is still building. Its two
+/// build slots work through a channel of new photos in a few seconds.
+const BUSY_RETRIES: u32 = 10;
+
+/// `url`'s blob, or its `fallback` when the relay has none, with the URL that
+/// served it.
 async fn serve_media(
     host: &IdentityHost,
     fi: Option<&FederatedIdentity>,
     url: Url,
     range: Option<(u64, u64)>,
 ) -> std::result::Result<(Url, tauri::http::Response<Vec<u8>>), u16> {
-    match (
-        serve_blob(host, fi, url.clone(), range).await,
-        jpeg_thumb(&url),
-    ) {
-        (Err(404), Some(jpeg)) => Ok((jpeg.clone(), serve_blob(host, fi, jpeg, range).await?)),
+    let mut response = serve_blob(host, fi, url.clone(), range).await;
+    for _ in 0..BUSY_RETRIES {
+        if !matches!(response, Err(503)) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        response = serve_blob(host, fi, url.clone(), range).await;
+    }
+    match (response, fallback(&url)) {
+        (Err(404), Some(other)) => Ok((other.clone(), serve_blob(host, fi, other, range).await?)),
         (response, _) => Ok((url, response?)),
     }
 }
@@ -2331,12 +2347,22 @@ async fn serve_blob(
     }
 }
 
-/// Relays before WebP thumbnails, and images uploaded before them, have only
-/// the `.thumb.jpg` that every relay writes.
-fn jpeg_thumb(url: &Url) -> Option<Url> {
-    let stem = url.path().strip_suffix(".thumb.webp")?;
+/// What to load when the relay answers 404 for variant `url`. Relays before
+/// WebP thumbnails, and images uploaded before them, have only the
+/// `.thumb.jpg` that every relay writes. Relays before the other variants, and
+/// variants that can't be built, leave the original, which `/media/<sha256>`
+/// serves without its extension.
+fn fallback(url: &Url) -> Option<Url> {
+    let path = url.path();
+    let other = match path.strip_suffix(".thumb.webp") {
+        Some(stem) => format!("{stem}.thumb.jpg"),
+        None => BUILT_VARIANTS
+            .iter()
+            .find_map(|variant| path.strip_suffix(variant)?.strip_suffix('.'))?
+            .to_owned(),
+    };
     let mut url = url.clone();
-    url.set_path(&format!("{stem}.thumb.jpg"));
+    url.set_path(&other);
     Some(url)
 }
 
@@ -2348,6 +2374,7 @@ fn media_url(target: &str) -> Option<Url> {
     let extension_ok = extension.is_empty()
         || extension == "thumb.jpg"
         || extension == "thumb.webp"
+        || BUILT_VARIANTS.contains(&extension)
         || (extension.len() <= 8
             && extension
                 .bytes()
