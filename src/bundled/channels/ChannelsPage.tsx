@@ -2950,8 +2950,8 @@ function ChannelWorkspace({
         openSideConversation(channelId);
         return true;
       },
-      beginDrag(channelId, event, dragging, dropped) {
-        if (!canOpen(channelId)) return;
+      beginDrag(channelId, event, dragging, dropped, dropTarget) {
+        if (!canOpen(channelId) && !dropTarget) return;
         return secondary.drag.beginExternal(event, {
           id: `conversation:${channelId}`,
           label:
@@ -2968,6 +2968,7 @@ function ChannelWorkspace({
             dropped();
           },
           dragging,
+          dropTarget,
         });
       },
     });
