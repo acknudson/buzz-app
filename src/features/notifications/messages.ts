@@ -353,9 +353,15 @@ export function bindMessageNotifications(
     const stopProfiles = owned.profiles.subscribe(() =>
       notifications.revalidate(),
     );
+    // A plugin quieting a conversation, or its mentions, drops alerts
+    // waiting there; restoring the setting doesn't bring them back.
+    const stopQuietAgents = owned.subscribeQuietAgentPolicy(() =>
+      notifications.revalidate(),
+    );
     stopPreferences = () => {
       stopSidebar();
       stopProfiles();
+      stopQuietAgents();
     };
     preferencesChanged();
     // App-global ownership: Channels may not be mounted. Start its shared
