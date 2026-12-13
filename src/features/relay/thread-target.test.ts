@@ -252,6 +252,10 @@ const otherReply = message(alice, "a", "Other reply", 3, [
 const sibling = message(alice, "a", "Sibling", 20, [
   ["e", root.id, "", "reply"],
 ]);
+const upper = message(alice, "a", "Upper reply", 20, [
+  ["e", root.id.toUpperCase(), "", "reply"],
+]);
+const edit = aux(40003, reply, "Edited target");
 const deletion = signed(alice, {
   kind: 5,
   content: "",
@@ -259,9 +263,17 @@ const deletion = signed(alice, {
   tags: [["e", sibling.id]],
 });
 // [case, named root, cached, early window rows, traffic before the target,
-// reread window rows (none when the early reads are used), shown replies]
+// reread window rows (none when the early reads are used), shown contents]
 it.each([
-  ["reads it alongside the target", root, [], [], [], undefined, [reply]],
+  [
+    "reads it alongside the target",
+    root,
+    [],
+    [],
+    [],
+    undefined,
+    ["Selected reply"],
+  ],
   [
     "rereads the root the target names when it names another",
     other,
@@ -269,7 +281,7 @@ it.each([
     [otherReply],
     [],
     [],
-    [reply],
+    ["Selected reply"],
   ],
   [
     "rereads it after a reply arrives",
@@ -278,7 +290,7 @@ it.each([
     [],
     [sibling],
     [sibling],
-    [sibling, reply],
+    ["Sibling", "Selected reply"],
   ],
   [
     "rereads a cached target's thread after a reply arrives",
@@ -287,7 +299,7 @@ it.each([
     [],
     [sibling],
     [sibling],
-    [sibling, reply],
+    ["Sibling", "Selected reply"],
   ],
   [
     "rereads it after a row it read is deleted",
@@ -296,7 +308,7 @@ it.each([
     [sibling],
     [deletion],
     [],
-    [reply],
+    ["Selected reply"],
   ],
   [
     "rereads it after a cached row it read is deleted",
@@ -305,7 +317,25 @@ it.each([
     [sibling],
     [deletion],
     [],
+    ["Selected reply"],
+  ],
+  [
+    "rereads it after a reply with an uppercase root ID arrives",
+    root,
+    [],
+    [],
+    [upper],
+    [upper],
+    ["Upper reply", "Selected reply"],
+  ],
+  [
+    "rereads it after the target it read is edited",
+    root,
+    [],
     [reply],
+    [edit],
+    [reply, edit],
+    ["Edited target"],
   ],
 ] as const)(
   "an opening that names its root %s",
@@ -331,7 +361,9 @@ it.each([
     target.respond([reply]);
     overlays.respond([]);
     await flush();
-    if (reread) await respondThread(h, reread);
+    // Thread traffic leaves the root read standing; a different root does not.
+    if (reread && named !== root) await respondThread(h, reread);
+    else if (reread) await threadWindowAnswer(by, await h.sent(), reread);
     await loading;
     expect(h.pending).toHaveLength(0);
     expect(h.view.snapshot()).toMatchObject({
@@ -339,11 +371,38 @@ it.each([
       targetStatus: "ready",
       target: { id: reply.id },
     });
-    expect(h.view.snapshot().replies.map((row) => row.id)).toEqual(
-      shown.map((row) => row.id),
-    );
+    expect(h.view.snapshot().replies.map((row) => row.content)).toEqual(shown);
   },
 );
+
+it("an opening that names its root does not join a preview's older window read", async () => {
+  const h = setup(reply.id, false, root.id);
+  const preview = h.session.thread("a", root.id);
+  void preview.refresh();
+  // It looks up its message, then reads the root before the window.
+  (await h.sent()).respond([root]);
+  (await h.sent()).respond([root]);
+  const previewWindow = await h.sent();
+  expect(previewWindow.filters[0]?.thread_window).toBe(true);
+  // The sibling the preview's read may still return is deleted.
+  h.traffic.receive([deletion]);
+  const loading = h.view.refresh();
+  await flush();
+  preview.dispose();
+  await threadWindowAnswer(by, previewWindow, [sibling]);
+  for (const read of h.pending.splice(0)) {
+    const [filter] = read.filters;
+    if (filter?.thread_window) await threadWindowAnswer(by, read, []);
+    else if (filter?.ids?.[0] === root.id) read.respond([root]);
+    else if (filter?.ids?.[0] === reply.id) read.respond([reply]);
+    else read.respond([]);
+  }
+  await loading;
+  expect(h.pending).toHaveLength(0);
+  expect(h.view.snapshot().replies.map((row) => row.content)).toEqual([
+    "Selected reply",
+  ]);
+});
 
 it("distinguishes absent targets and failed lookup, then permits explicit retry", async () => {
   const h = setup();

@@ -25,28 +25,41 @@ const MAX_EVENTS = 25_000;
 const MAX_BYTES = 32 * 1024 * 1024;
 /** The relay's `thread_window` row allowlist excludes legacy diffs (kind 40008). */
 const THREAD_WINDOW_KINDS = [9, 40002];
-/** Whether an event the answers lack replies to, edits or deletes the root or
- * one of their rows. The target's own overlays reach the view regardless. */
-const aboutThread = (
-  heard: readonly (readonly RelayEvent[])[],
-  answered: readonly RelayEvent[],
-  rootId: string,
-  targetId: string,
-) => {
-  const answeredIds = new Set(answered.map((event) => event.id));
-  const rows = new Set([rootId, ...answeredIds]);
-  rows.delete(targetId);
-  return heard
-    .flat()
-    .some(
-      (event) =>
-        !answeredIds.has(event.id) &&
-        event.id !== targetId &&
-        event.tags.some(
-          ([name, value]) => name === "e" && !!value && rows.has(value),
-        ),
-    );
+/** What a hinted run heard while it waited: each event's ID and the IDs it
+ * refers to. A run that hears too much falls back to fresh reads. */
+type Heard = {
+  events: { id: string; reply: boolean; refs: string[] }[];
+  overflow: boolean;
 };
+const MAX_HEARD = 10_000;
+function hear(heard: Heard, events: readonly RelayEvent[]) {
+  for (const event of events) {
+    const refs = event.tags.flatMap(([name, value]) =>
+      name === "e" && value ? [value.toLowerCase()] : [],
+    );
+    if (!refs.length) continue;
+    if (heard.events.length >= MAX_HEARD) heard.overflow = true;
+    if (heard.overflow) return;
+    heard.events.push({ id: event.id, reply: !!threadReference(event), refs });
+  }
+}
+/** Whether something heard that the answers lack refers to one of `rows`:
+ * a reply, an edit or a deletion they may predate. */
+function outdated(
+  heard: Heard,
+  answered: readonly (readonly RelayEvent[])[],
+  rows: ReadonlySet<string>,
+  replies = true,
+) {
+  if (heard.overflow) return true;
+  const ids = new Set(answered.flat().map((event) => event.id));
+  return heard.events.some(
+    (event) =>
+      !ids.has(event.id) &&
+      (replies || !event.reply) &&
+      event.refs.some((ref) => rows.has(ref)),
+  );
+}
 const inChannel = (event: EventData, channelId: string) =>
   event.tags.some(([name, value]) => name === "h" && value === channelId);
 
@@ -272,9 +285,11 @@ export function createThreadView({
   let remote: readonly RelayEvent[] = [];
   let remoteIds = new Set<string>();
   let staged: readonly RelayEvent[] = [];
-  // Every batch the session takes in while a hinted read waits, before
-  // visibility filtering: hidden evidence can still make the early reads stale.
-  let hintedRun: (readonly RelayEvent[])[] | undefined;
+  // What the session takes in while a hinted read waits, before visibility
+  // filtering: hidden evidence can still make the early reads stale.
+  let hintedRun: Heard | undefined;
+  // The target read's answers, which the early reads need not repeat.
+  let targetAnswers: (readonly RelayEvent[])[] = [];
   let selectionStaged: readonly RelayEvent[] = [];
   let selectionController: AbortController | undefined;
   let selectionRevision = 0;
@@ -634,7 +649,7 @@ export function createThreadView({
     events: readonly RelayEvent[],
     raw: readonly RelayEvent[] = events,
   ) {
-    hintedRun?.push(raw);
+    if (hintedRun) hear(hintedRun, raw);
     if (disposed || !canAccess() || (!rootId && !exact)) return;
     const fresh = events.filter((event) => !remoteIds.has(event.id));
     if (!fresh.length) return;
@@ -769,6 +784,7 @@ export function createThreadView({
     overlaysRead.catch(() => undefined);
     const response = await target;
     if (!active()) return "cancelled";
+    if (!selecting) targetAnswers.push(response);
     // The reader verifies the wire response; this pure visibility check does
     // not reconcile the bare candidate into this or another published view.
     // Only the complete target/overlay fold enters shared admission below.
@@ -806,6 +822,7 @@ export function createThreadView({
     }
     const overlays = await overlaysRead;
     if (!active()) return "cancelled";
+    if (!selecting) targetAnswers.push(overlays);
     if (!stage(union(pending, related(overlays, id)))) return "error";
     const ids = union(remote, pending)
       .filter(
@@ -820,6 +837,7 @@ export function createThreadView({
         { signal: owned.signal },
       );
       if (!active()) return "cancelled";
+      if (!selecting) targetAnswers.push(tombstones);
       if (!stage(union(pending, related(tombstones, id)))) return "error";
     }
     // Live deletions received while reads were held are retained only by this
@@ -1015,6 +1033,7 @@ export function createThreadView({
     // An exact opening that names its root reads that thread while the target
     // read confirms the root, saving a round trip. A different answer, or
     // anything about the thread they did not answer with, leaves them unused.
+    // They start fresh: a shared read may predate what this run hears.
     // A retarget makes a view exact but keeps its admitting reader, which
     // must read the root before the window.
     const hinted =
@@ -1027,12 +1046,19 @@ export function createThreadView({
         ? openedRoot
         : undefined;
     const early = hinted
-      ? { root: hinted, rootRead: readRoot(hinted), window: readWindow(hinted) }
+      ? {
+          root: hinted,
+          rootRead: readRoot(hinted, true),
+          window: readWindow(hinted, true),
+        }
       : undefined;
     early?.rootRead.catch(() => undefined);
     early?.window.catch(() => undefined);
-    const heard: (readonly RelayEvent[])[] | undefined = early ? [] : undefined;
+    const heard: Heard | undefined = early
+      ? { events: [], overflow: false }
+      : undefined;
     hintedRun = heard;
+    targetAnswers = [];
     try {
       if (exact && replace) {
         const revision = selectionRevision;
@@ -1118,19 +1144,11 @@ export function createThreadView({
       // verified root first so channel-less root aux has visibility evidence:
       // the first window's rows are read only after it.
       // Revalidate once per run, not once per page of a retained-range repair.
-      let confirmed: typeof early;
-      if (early?.root === threadRoot && heard) {
-        const answered = await Promise.all(
-          [early.rootRead, early.window].map((read) =>
-            read.catch(() => [] as readonly RelayEvent[]),
-          ),
-        );
-        if (!active()) return;
-        if (!aboutThread(heard, answered.flat(), threadRoot, messageId))
-          confirmed = early;
-      }
-      if (hintedRun === heard) hintedRun = undefined;
-      const rootRead = confirmed?.rootRead ?? readRoot(threadRoot, !!early);
+      const confirmed = early?.root === threadRoot ? early : undefined;
+      if (!confirmed && hintedRun === heard) hintedRun = undefined;
+      const rootRead = confirmed
+        ? confirmed.rootRead.catch(() => undefined)
+        : readRoot(threadRoot, !!early);
       let firstWindow = confirmed?.window;
       // An admitting reader would drop root aux from a window answered
       // before the root; only an unadmitting one overlaps the window.
@@ -1138,8 +1156,24 @@ export function createThreadView({
         firstWindow = readWindow(threadRoot, !!early);
         firstWindow.catch(() => undefined);
       }
-      const rootResponse = await rootRead;
+      let rootResponse = await rootRead;
       if (!active()) return;
+      // A failed or outdated early root read is read again. Replies leave
+      // its answer as it was.
+      if (
+        !rootResponse ||
+        (confirmed &&
+          heard &&
+          outdated(
+            heard,
+            [rootResponse, ...targetAnswers],
+            new Set([threadRoot]),
+            false,
+          ))
+      ) {
+        rootResponse = await readRoot(threadRoot, true);
+        if (!active()) return;
+      }
       const root = admit(rootResponse);
       if (!active()) return;
       requireRoot(root);
@@ -1171,8 +1205,25 @@ export function createThreadView({
       ) {
         const read = firstWindow ?? windowRead();
         firstWindow = undefined;
-        const served = await read;
+        let served = await read;
         if (!active()) return;
+        if (heard && read === confirmed?.window) {
+          if (
+            outdated(
+              heard,
+              [rootResponse, ...targetAnswers, served],
+              new Set([
+                threadRoot,
+                messageId,
+                ...served.map((event) => event.id),
+              ]),
+            )
+          ) {
+            served = await readWindow(threadRoot, true);
+            if (!active()) return;
+          }
+          if (hintedRun === heard) hintedRun = undefined;
+        }
         const bound = served.find((event) => event.kind === 39007);
         if (!bound) throw unserved();
         // The reader already verified the signer and the full request binding.
