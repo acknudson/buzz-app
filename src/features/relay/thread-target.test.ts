@@ -396,13 +396,54 @@ it("an opening that names another root stops its guesses once the target answers
   const { h, loading, target, overlays, namedRoot, namedWindow } =
     await hintedReads(other);
   target.respond([reply]);
-  overlays.respond([]);
   await flush();
   expect(namedRoot.signal?.aborted).toBe(true);
   expect(namedWindow.signal?.aborted).toBe(true);
+  overlays.respond([]);
   await respondThread(h);
   await loading;
   expect(h.view.snapshot().root?.id).toBe(root.id);
+});
+
+it("an opening that names its root gives up an unanswered guess for the target's follow-up read", async () => {
+  const { h, loading, target, overlays, namedRoot, namedWindow } =
+    await hintedReads(root);
+  namedRoot.respond([root]);
+  target.respond([reply]);
+  overlays.respond([aux(7, reply, "+")]);
+  const tombstones = await h.sent();
+  expect(tombstones.filters[0]?.kinds).toEqual([5, 9005]);
+  expect(namedWindow.signal?.aborted).toBe(true);
+  tombstones.respond([]);
+  await respondThread(h, [reply]);
+  await loading;
+  expect(h.view.snapshot().target?.reactions).toMatchObject([{ content: "+" }]);
+});
+
+it("an opening that names its root rereads it for a reaction the view could not keep yet", async () => {
+  const { h, loading, target, overlays, namedRoot, namedWindow } =
+    await hintedReads(root);
+  // A reaction naming the root and the reply needs both rows to be kept.
+  const reaction = signed(alice, {
+    kind: 7,
+    content: "+",
+    created_at: 10001,
+    tags: [
+      ["h", "a"],
+      ["e", root.id],
+      ["e", reply.id],
+    ],
+  });
+  namedRoot.respond([root]);
+  await threadWindowAnswer(by, namedWindow, [reply]);
+  h.traffic.receive([reaction]);
+  target.respond([reply]);
+  overlays.respond([reaction]);
+  (await h.sent()).respond([]);
+  await respondThread(h, [reply, reaction]);
+  await loading;
+  expect(h.pending).toHaveLength(0);
+  expect(h.view.snapshot().target?.reactions).toMatchObject([{ content: "+" }]);
 });
 
 it("an opening that names its root rereads it after a deletion with a reply marker", async () => {
