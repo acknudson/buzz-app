@@ -1210,7 +1210,48 @@ it("a refused start keeps an agent picked in New chat while it was starting", as
     { pubkey: outside, name: "Outside agent" },
   ]);
   // The refused start never counts as the agent last started with.
-  expect(readView("test", "solo:last-agent", null)).toBe("a".repeat(64));
+  expect(readView("test", "solo:last-agent", null)).toMatchObject({
+    agent: "a".repeat(64),
+  });
+});
+it("a start interrupted before the relay takes it never counts as the agent last started with", async () => {
+  const test = setup(),
+    onStarted = vi.fn(),
+    user = userEvent.setup();
+  const interrupted = Promise.reject(
+    new Error("The community connection changed."),
+  );
+  interrupted.catch(() => {});
+  test.channelWrites.ready = interrupted;
+  const outside = "b".repeat(64);
+  writeView("test", "solo:new-draft", {
+    text: "Ask @Outside agent",
+    recipients: [{ pubkey: outside, name: "Outside agent", start: 4, end: 18 }],
+  });
+  render(
+    <SoloDraft
+      session={test.session}
+      scope="test"
+      extensions={withPill}
+      onStarted={onStarted}
+    />,
+  );
+  await waitFor(() =>
+    expect(sendingTo("Member agent, Outside agent")).toBeInTheDocument(),
+  );
+  await user.click(
+    screen.getByRole("button", {
+      name: `Remove agent Member agent ${"a".repeat(64)}`,
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(onStarted).toHaveBeenCalledOnce());
+  await act(async () => {
+    await interrupted.catch(() => {});
+  });
+  expect(readView("test", "solo:last-agent", null)).toMatchObject({
+    agent: "a".repeat(64),
+  });
 });
 it("a pick after a refused start's agent comes back replaces it across remounts", async () => {
   const test = setup(),

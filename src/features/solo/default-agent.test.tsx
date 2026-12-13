@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createAgentChoices } from "../agents/choices";
 import { createAgentLibrary } from "../agents/library";
 import type { RelaySession } from "../relay/session";
-import { readView } from "../../shared/view-state";
+import { readView, writeView } from "../../shared/view-state";
 import {
   clearDefaultAgent,
   clearDeletedDefaultAgent,
@@ -656,7 +656,11 @@ it("starts record in the order they were admitted, whichever the relay confirms 
   // after it, doesn't replace it.
   rememberStartedAgent("order", b, 3);
   rememberStartedAgent("order", a, 2);
-  expect(last()).toBe(b);
+  expect(last()).toEqual({ agent: b, at: 3 });
+  // An older build's plain agent counts as admitted before any start here.
+  writeView("order", "solo:last-agent", b);
+  rememberStartedAgent("order", a, 1);
+  expect(last()).toEqual({ agent: a, at: 1 });
 });
 
 it("a retried account read that recovers a failed first choice tags what Agents shows", async () => {
@@ -696,6 +700,34 @@ it("a failed removal after a late first read keeps the Bestie saved since", asyn
     await clearDefaultAgent(session, "account").catch(() => {});
   });
   expect(screen.getByRole("status").textContent).toBe("Second");
+});
+
+it("a failed removal after a read begun during the save keeps the Bestie saved since", async () => {
+  const { account, session, Selection } = accountSession("a".repeat(64));
+  account.read.mockRejectedValueOnce(new Error("offline"));
+  render(<Selection />);
+  await act(async () => {});
+  let write!: () => void;
+  account.write.mockImplementationOnce(
+    () => new Promise<void>((resolve) => (write = resolve)),
+  );
+  let choosing!: Promise<unknown>;
+  act(() => {
+    choosing = chooseDefaultAgent(session, "account", "b".repeat(64));
+  });
+  // A composer mounted during the save rereads A and answers after B saves.
+  render(<Selection />);
+  await act(async () => {
+    write();
+    await choosing;
+  });
+  await act(async () => account.resolve());
+  account.write.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => {
+    await clearDefaultAgent(session, "account").catch(() => {});
+  });
+  for (const status of screen.getAllByRole("status"))
+    expect(status.textContent).toBe("Second");
 });
 
 it("an unavailable Bestie falls through to the agent last started with, for new chats and chats with no history alike", async () => {

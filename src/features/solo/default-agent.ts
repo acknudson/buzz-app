@@ -19,9 +19,10 @@ const KEY = "solo:default-agent";
 // other: the agent the viewer last started a new chat with, else the first
 // agent picked for them. They stay on this device and never write the
 // account's.
+// Stored as `{ agent, at }`, `at` being when its start was admitted, so starts
+// record in order and one write can't tear the pair. Older builds wrote the
+// agent alone, read as admitted at 0.
 const LAST = "solo:last-agent";
-// When the start recorded there was admitted, so starts record in order.
-const LAST_AT = "solo:last-agent-at";
 type Account = NonNullable<RelaySession["mainAgent"]>;
 /** What reading the Bestie needs: the account record, when there is one. */
 type BestieSession = { mainAgent?: RelaySession["mainAgent"] };
@@ -96,7 +97,10 @@ function subscribeSaved(listener: () => void) {
 const explicit = new WeakSet<Account>();
 // Choices this device couldn't cache, by scope, so they still apply here.
 const unsaved = new Map<string, string | null>();
-const unsavedLast = new Map<string, string | null>();
+type Last = { agent: string; at: number };
+// Agents deleted here, until the archives list them or one is picked again.
+const forgotten = new Set<string>();
+const unsavedLast = new Map<string, Last>();
 function cache(scope: string, agent: string | null) {
   const saves = writeView(scope, KEY, agent);
   if (saves) unsaved.delete(scope);
@@ -104,10 +108,11 @@ function cache(scope: string, agent: string | null) {
   notifySaved();
   return saves;
 }
-function cacheLast(scope: string, agent: string) {
-  const saves = writeView(scope, LAST, agent);
+function cacheLast(scope: string, agent: string, at = 0) {
+  forgotten.delete(agent);
+  const saves = writeView(scope, LAST, { agent, at });
   if (saves) unsavedLast.delete(scope);
-  else unsavedLast.set(scope, agent);
+  else unsavedLast.set(scope, { agent, at });
   notifySaved();
   return saves;
 }
@@ -127,10 +132,8 @@ export function rememberStartedAgent(
   at = Date.now(),
 ) {
   if (!/^[0-9a-f]{64}$/.test(pubkey)) return false;
-  const recorded = readView<unknown>(scope, LAST_AT, null);
-  if (typeof recorded === "number" && recorded > at) return false;
-  writeView(scope, LAST_AT, at);
-  return cacheLast(scope, pubkey);
+  if ((storedLast(scope)?.at ?? -1) > at) return false;
+  return cacheLast(scope, pubkey, at);
 }
 
 /** Abandon a failed account replacement without overwriting a newer device
@@ -333,9 +336,9 @@ export async function clearDeletedDefaultAgent(
  * device. Account cleanup is separate because it needs the owning session. */
 export function forgetDefaultAgent(pubkey: string) {
   clearViewValue(KEY, pubkey);
-  clearViewValue(LAST, pubkey);
-  for (const map of [unsaved, unsavedLast])
-    for (const [scope, agent] of map) if (agent === pubkey) map.delete(scope);
+  for (const [scope, agent] of unsaved)
+    if (agent === pubkey) unsaved.delete(scope);
+  forgotten.add(pubkey);
   notifySaved();
 }
 
@@ -349,7 +352,7 @@ function adopt(account: Account, scope: string) {
       (record) => {
         const agent = record ?? undefined;
         if (record !== undefined) recorded.add(account);
-        if ((confirmed.get(account) ?? -1) <= started)
+        if ((confirmed.get(account) ?? -1) < started)
           readValues.set(account, agent);
         readFailures.delete(account);
         if (started !== revision(account)) {
@@ -477,11 +480,17 @@ function chosenAgent(scope: string) {
   return typeof value === "string" ? value : undefined;
 }
 
+function storedLast(scope: string) {
+  const value = unsavedLast.get(scope) ?? readView<unknown>(scope, LAST, null);
+  const last = typeof value === "string" ? { agent: value, at: 0 } : value;
+  const { agent, at } = (last ?? {}) as Partial<Last>;
+  return typeof agent === "string" && typeof at === "number"
+    ? { agent, at }
+    : undefined;
+}
 function lastAgent(scope: string) {
-  const value = unsavedLast.has(scope)
-    ? unsavedLast.get(scope)
-    : readView<unknown>(scope, LAST, null);
-  return typeof value === "string" ? value : undefined;
+  const agent = storedLast(scope)?.agent;
+  return agent && !forgotten.has(agent) ? agent : undefined;
 }
 
 function useStored(

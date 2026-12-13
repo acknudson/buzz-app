@@ -661,14 +661,13 @@ function SoloDraftEditor({
       admitted.current = true;
       const { ready } = starting;
       // Once the relay takes it, later new chats start with this one's agent.
-      // Only a refusal makes no chat.
       const startedWith = recipients[0];
       if (startedWith) {
         const at = Date.now();
-        const record = () => rememberStartedAgent(scope, startedWith, at);
-        void ready.then(record, (reason: unknown) => {
-          if (!(reason instanceof ChatNotStarted)) record();
-        });
+        void ready.then(
+          () => rememberStartedAgent(scope, startedWith, at),
+          () => {},
+        );
       }
       // Observe admission immediately, even while local persistence awaits ownership.
       void ready.catch(() => {});
