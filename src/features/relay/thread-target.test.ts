@@ -240,9 +240,10 @@ it("keeps a fetched root in the existing thread surface", async () => {
 });
 
 it.each([
-  ["reads it alongside the target", "right"],
-  ["rereads the root the target names when it names another", "wrong"],
-] as const)("an opening that names its root %s", async (_, hint) => {
+  ["reads it alongside the target", "right", false],
+  ["rereads the root the target names when it names another", "wrong", false],
+  ["rereads it when live traffic arrives before the target", "right", true],
+] as const)("an opening that names its root %s", async (_, hint, heard) => {
   const other = message(alice, "a", "Other root", 2);
   const otherReply = message(alice, "a", "Other reply", 3, [
     ["e", other.id, "", "reply"],
@@ -269,16 +270,16 @@ it.each([
     namedWindow,
     hint === "wrong" ? [otherReply] : [],
   );
-  // A reply that arrives after the early window answered, before the target
-  // names the root, still joins the thread.
+  // The early window may have answered without a reply that arrives before
+  // the target names the root.
   const live = message(alice, "a", "Live reply", 20, [
     ["e", root.id, "", "reply"],
   ]);
-  h.traffic.receive([live]);
+  if (heard) h.traffic.receive([live]);
   target.respond([reply]);
   overlays.respond([]);
   await flush();
-  if (hint === "wrong") await respondThread(h);
+  if (hint === "wrong" || heard) await respondThread(h, heard ? [live] : []);
   await loading;
   expect(h.pending).toHaveLength(0);
   expect(h.view.snapshot()).toMatchObject({
@@ -286,10 +287,9 @@ it.each([
     targetStatus: "ready",
     target: { id: reply.id },
   });
-  expect(h.view.snapshot().replies.map((row) => row.id)).toEqual([
-    live.id,
-    reply.id,
-  ]);
+  expect(h.view.snapshot().replies.map((row) => row.id)).toEqual(
+    heard ? [live.id, reply.id] : [reply.id],
+  );
 });
 
 it("distinguishes absent targets and failed lookup, then permits explicit retry", async () => {

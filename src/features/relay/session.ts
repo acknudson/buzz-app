@@ -411,7 +411,10 @@ export function createRelaySession(
     revision: number;
     incoming?: "replay" | "live";
   }>(4096, 8 * 1024 * 1024);
-  const observations = new Set<(events: readonly RelayEvent[]) => void>();
+  // `live` marks events from the live stream rather than from a read.
+  const observations = new Set<
+    (events: readonly RelayEvent[], live: boolean) => void
+  >();
   const incomingListeners = new Set<IncomingListener>();
   const liveEventListeners = new Set<LiveListener>();
   const replayListeners = new Set<LiveListener>();
@@ -1139,6 +1142,7 @@ export function createRelaySession(
     ) => void,
     signal?: AbortSignal,
     provenance?: LiveProvenance,
+    live = false,
   ): readonly RelayEvent[] {
     if (closed) return [];
     const incomingPhase = provenance?.channelId ? provenance.phase : undefined;
@@ -1224,7 +1228,7 @@ export function createRelaySession(
         try {
           for (const listener of observations) {
             if (closed || epoch !== accessEpoch) return;
-            listener(visible);
+            listener(visible, live);
           }
         } finally {
           dropBatchLocal();
@@ -3804,8 +3808,8 @@ export function createRelaySession(
       // shown from a resume must not either, or a reply the relay no longer
       // returns would outlive its refresh.
       if (seed || !resume) thread.receive(retained);
-      const receive = (events: readonly RelayEvent[]) => {
-        thread.receive(events);
+      const receive = (events: readonly RelayEvent[], live: boolean) => {
+        thread.receive(events, live);
         // Retained thread evidence can change without a snapshot notification.
         dropBatchLocal();
       };
@@ -4734,7 +4738,14 @@ export function createRelaySession(
       // Notifications and plugin listeners below still get every event.
       const quietBatch = backgroundBatch(events, transport.viewer, shown);
       const visible = quiet.during(quietBatch, () => {
-        const visible = accept(events, true, undefined, undefined, provenance);
+        const visible = accept(
+          events,
+          true,
+          undefined,
+          undefined,
+          provenance,
+          true,
+        );
         // Completion subscribers can synchronously clear, revoke or retire this
         // live delivery. Do not admit its remaining pulses into the new lifetime.
         if (

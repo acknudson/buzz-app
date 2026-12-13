@@ -250,9 +250,9 @@ export function createThreadView({
   let remote: readonly RelayEvent[] = [];
   let remoteIds = new Set<string>();
   let staged: readonly RelayEvent[] = [];
-  // Live events that arrive while a hinted read waits for its target to name
-  // the root; the early window may have answered without them.
-  let unplaced: RelayEvent[] | undefined;
+  // Whether live traffic reached the channel while a hinted read waited for
+  // its target to name the root. The early reads may have answered without it.
+  let hintedRun: { heard: boolean } | undefined;
   let selectionStaged: readonly RelayEvent[] = [];
   let selectionController: AbortController | undefined;
   let selectionRevision = 0;
@@ -608,11 +608,17 @@ export function createThreadView({
     }
     return true;
   }
-  function receive(events: readonly RelayEvent[]) {
+  function receive(events: readonly RelayEvent[], live = false) {
     if (disposed || !canAccess() || (!rootId && !exact)) return;
     const fresh = events.filter((event) => !remoteIds.has(event.id));
     if (!fresh.length) return;
-    if (!rootId) unplaced?.push(...fresh);
+    if (
+      live &&
+      !rootId &&
+      hintedRun &&
+      fresh.some((event) => inChannel(event, channelId))
+    )
+      hintedRun.heard = true;
     const incoming = related(fresh);
     if (!incoming.length) return;
     if (retain(union(remote, incoming))) {
@@ -962,12 +968,14 @@ export function createThreadView({
         // page.
         readKind: replace && !(background && older) ? "refresh" : "older",
       });
-    const readRoot = (id: string) =>
+    // A fresh read never joins an unused early read still in flight.
+    const readRoot = (id: string, fresh = false) =>
       reader.read([{ ids: [id], "#h": [channelId], limit: 1 }], {
         signal: owned.signal,
+        fresh,
         ...yielding,
       });
-    const readWindow = (id: string) =>
+    const readWindow = (id: string, fresh = false) =>
       reader.read(
         [
           {
@@ -983,11 +991,11 @@ export function createThreadView({
               : {}),
           },
         ],
-        { signal: owned.signal, ...yielding },
+        { signal: owned.signal, fresh, ...yielding },
       );
     // An exact opening that names its root reads that thread while the target
-    // read confirms the root, saving a round trip. A different answer leaves
-    // these reads unused.
+    // read confirms the root, saving a round trip. A different answer, or live
+    // traffic before the answer, leaves these reads unused.
     // A retarget makes a view exact but keeps its admitting reader, which
     // must read the root before the window.
     const hinted =
@@ -1004,7 +1012,8 @@ export function createThreadView({
       : undefined;
     early?.rootRead.catch(() => undefined);
     early?.window.catch(() => undefined);
-    if (early) unplaced = [];
+    const listening = early ? { heard: false } : undefined;
+    hintedRun = listening;
     try {
       if (exact && replace) {
         const revision = selectionRevision;
@@ -1045,11 +1054,6 @@ export function createThreadView({
             }
           }
         }
-      }
-      if (unplaced) {
-        const arrived = related(unplaced);
-        unplaced = undefined;
-        if (arrived.length && !retain(union(remote, arrived))) return;
       }
       if (!rootId) {
         const selected = await reader.read(
@@ -1095,13 +1099,14 @@ export function createThreadView({
       // verified root first so channel-less root aux has visibility evidence:
       // the first window's rows are read only after it.
       // Revalidate once per run, not once per page of a retained-range repair.
-      const confirmed = early?.root === threadRoot ? early : undefined;
-      const rootRead = confirmed?.rootRead ?? readRoot(threadRoot);
+      const confirmed =
+        early?.root === threadRoot && !listening?.heard ? early : undefined;
+      const rootRead = confirmed?.rootRead ?? readRoot(threadRoot, !!early);
       let firstWindow = confirmed?.window;
       // An admitting reader would drop root aux from a window answered
       // before the root; only an unadmitting one overlaps the window.
       if (unadmitted && !firstWindow) {
-        firstWindow = windowRead();
+        firstWindow = readWindow(threadRoot, !!early);
         firstWindow.catch(() => undefined);
       }
       const rootResponse = await rootRead;
@@ -1263,10 +1268,10 @@ export function createThreadView({
     } finally {
       // Stops a read started alongside another that the run ended without.
       owned.abort();
+      if (hintedRun === listening) hintedRun = undefined;
       if (controller === owned) {
         retryingRecovery = false;
         staged = [];
-        unplaced = undefined;
         controller = undefined;
         if (again && !disposed) {
           const established = again === "established";
