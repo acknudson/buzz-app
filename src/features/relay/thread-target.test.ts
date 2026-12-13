@@ -269,6 +269,12 @@ it.each([
     namedWindow,
     hint === "wrong" ? [otherReply] : [],
   );
+  // A reply that arrives after the early window answered, before the target
+  // names the root, still joins the thread.
+  const live = message(alice, "a", "Live reply", 20, [
+    ["e", root.id, "", "reply"],
+  ]);
+  h.traffic.receive([live]);
   target.respond([reply]);
   overlays.respond([]);
   await flush();
@@ -280,7 +286,10 @@ it.each([
     targetStatus: "ready",
     target: { id: reply.id },
   });
-  expect(h.view.snapshot().replies.map((row) => row.id)).toEqual([reply.id]);
+  expect(h.view.snapshot().replies.map((row) => row.id)).toEqual([
+    live.id,
+    reply.id,
+  ]);
 });
 
 it("distinguishes absent targets and failed lookup, then permits explicit retry", async () => {
@@ -644,7 +653,7 @@ it("retargets a root-opened reader without reloading its history or replacing it
   const h = setup(root.id);
   h.view.dispose();
   h.traffic.receive([root]);
-  const view = h.session.thread("a", root.id);
+  const view = h.session.thread("a", root.id, { openedRoot: root.id });
   const initial = view.refresh();
   await respondThread(h);
   await initial;
@@ -667,6 +676,15 @@ it("retargets a root-opened reader without reloading its history or replacing it
   });
   expect(view.snapshot().root).toBe(before.root);
   expect(h.pending).toHaveLength(0);
+  // The view keeps its admitting reader, so a refresh reads the root before
+  // any window, even though the opening named that root.
+  void view.refresh();
+  await flush();
+  expect(
+    h.pending.some((wire) =>
+      wire.filters.some((filter) => filter.thread_window),
+    ),
+  ).toBe(false);
 });
 
 it.each(["different", "unavailable", "error", "cancelled"] as const)(

@@ -250,6 +250,9 @@ export function createThreadView({
   let remote: readonly RelayEvent[] = [];
   let remoteIds = new Set<string>();
   let staged: readonly RelayEvent[] = [];
+  // Live events that arrive while a hinted read waits for its target to name
+  // the root; the early window may have answered without them.
+  let unplaced: RelayEvent[] | undefined;
   let selectionStaged: readonly RelayEvent[] = [];
   let selectionController: AbortController | undefined;
   let selectionRevision = 0;
@@ -609,6 +612,7 @@ export function createThreadView({
     if (disposed || !canAccess() || (!rootId && !exact)) return;
     const fresh = events.filter((event) => !remoteIds.has(event.id));
     if (!fresh.length) return;
+    if (!rootId) unplaced?.push(...fresh);
     const incoming = related(fresh);
     if (!incoming.length) return;
     if (retain(union(remote, incoming))) {
@@ -984,8 +988,10 @@ export function createThreadView({
     // An exact opening that names its root reads that thread while the target
     // read confirms the root, saving a round trip. A different answer leaves
     // these reads unused.
+    // A retarget makes a view exact but keeps its admitting reader, which
+    // must read the root before the window.
     const hinted =
-      exact &&
+      unadmitted &&
       replace &&
       !subthreadId &&
       openedRoot &&
@@ -998,6 +1004,7 @@ export function createThreadView({
       : undefined;
     early?.rootRead.catch(() => undefined);
     early?.window.catch(() => undefined);
+    if (early) unplaced = [];
     try {
       if (exact && replace) {
         const revision = selectionRevision;
@@ -1038,6 +1045,11 @@ export function createThreadView({
             }
           }
         }
+      }
+      if (unplaced) {
+        const arrived = related(unplaced);
+        unplaced = undefined;
+        if (arrived.length && !retain(union(remote, arrived))) return;
       }
       if (!rootId) {
         const selected = await reader.read(
@@ -1254,6 +1266,7 @@ export function createThreadView({
       if (controller === owned) {
         retryingRecovery = false;
         staged = [];
+        unplaced = undefined;
         controller = undefined;
         if (again && !disposed) {
           const established = again === "established";
