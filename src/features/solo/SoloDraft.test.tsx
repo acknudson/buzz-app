@@ -1209,6 +1209,8 @@ it("a refused start keeps an agent picked in New chat while it was starting", as
   expect(readView("test", "solo:new-draft:agents", null)).toEqual([
     { pubkey: "a".repeat(64), name: "Member agent" },
   ]);
+  // The refused start no longer counts as the agent last started with.
+  expect(readView("test", "solo:last-agent", null)).toBe("a".repeat(64));
 });
 it("a pick after a refused start's agent comes back replaces it across remounts", async () => {
   const test = setup(),

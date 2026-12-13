@@ -659,8 +659,11 @@ function SoloDraftEditor({
         throw reason;
       }
       admitted.current = true;
-      // Later new chats start with the agent this one did.
-      if (recipients[0]) rememberStartedAgent(scope, recipients[0]);
+      // Later new chats start with the agent this one did, unless the relay
+      // refuses it.
+      const forgetStart = recipients[0]
+        ? rememberStartedAgent(scope, recipients[0])
+        : () => {};
       const { ready } = starting;
       // Observe admission immediately, even while local persistence awaits ownership.
       void ready.catch(() => {});
@@ -779,6 +782,7 @@ function SoloDraftEditor({
       // messages' own Retry.
       void ready.catch((reason: unknown) => {
         if (!(reason instanceof ChatNotStarted)) return;
+        forgetStart();
         if (startKey) writeView(scope, startKey, null);
         let restoring = false;
         let restored = false;

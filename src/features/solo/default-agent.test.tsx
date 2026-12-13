@@ -613,6 +613,56 @@ it("nothing stands in for a Bestie the account is still being read for, in new c
   expect(screen.getByLabelText("standing").textContent).toBe("Second");
 });
 
+it.each(["the save fails first", "the read lands first"])(
+  "a first choice that fails while the account is read tags what the read found (%s)",
+  async (order) => {
+    const { account, session, Selection } = accountSession("b".repeat(64));
+    render(<Selection />);
+    let fail!: () => void;
+    account.write.mockImplementationOnce(
+      () =>
+        new Promise<void>(
+          (_, reject) => (fail = () => reject(new Error("offline"))),
+        ),
+    );
+    let choosing!: Promise<void>;
+    act(() => {
+      choosing = chooseDefaultAgent(session, "account", "a".repeat(64)).catch(
+        () => {},
+      );
+    });
+    const failSave = async () =>
+      act(async () => {
+        fail();
+        await choosing;
+      });
+    if (order === "the save fails first") {
+      await failSave();
+      await act(async () => account.resolve());
+    } else {
+      await act(async () => account.resolve());
+      await failSave();
+    }
+    expect(screen.getByRole("status").textContent).toBe("Second");
+  },
+);
+
+it("a refused start gives back the agent last started with, unless a newer start replaced it", () => {
+  const last = () => readView<unknown>("refusals", "solo:last-agent", null);
+  const a = "a".repeat(64);
+  const b = "b".repeat(64);
+  const c = "c".repeat(64);
+  rememberStartedAgent("refusals", a);
+  const refuseB = rememberStartedAgent("refusals", b);
+  refuseB();
+  expect(last()).toBe(a);
+  const refuseB2 = rememberStartedAgent("refusals", b);
+  // A newer start lands before the refusal, and keeps its agent.
+  rememberStartedAgent("refusals", c);
+  refuseB2();
+  expect(last()).toBe(c);
+});
+
 it("an unavailable Bestie falls through to the agent last started with, for new chats and chats with no history alike", async () => {
   const { account, session } = accountSession("b".repeat(64));
   // The Bestie is offline here, so it isn't offered.
