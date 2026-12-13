@@ -26,21 +26,35 @@ const MAX_BYTES = 32 * 1024 * 1024;
 /** The relay's `thread_window` row allowlist excludes legacy diffs (kind 40008). */
 const THREAD_WINDOW_KINDS = [9, 40002];
 /** What a hinted run heard while it waited: each event's ID and the IDs it
- * refers to. A run that hears too much falls back to fresh reads. */
+ * refers to, plus the IDs its target read answered with. A run that hears too
+ * much falls back to fresh reads. */
 type Heard = {
   events: { id: string; reply: boolean; refs: string[] }[];
+  answered: Set<string>;
+  size: number;
   overflow: boolean;
 };
 const MAX_HEARD = 10_000;
+const EVENT_ID = /^[0-9a-f]{64}$/i;
 function hear(heard: Heard, events: readonly RelayEvent[]) {
   for (const event of events) {
-    const refs = event.tags.flatMap(([name, value]) =>
-      name === "e" && value ? [value.toLowerCase()] : [],
-    );
-    if (!refs.length) continue;
-    if (heard.events.length >= MAX_HEARD) heard.overflow = true;
-    if (heard.overflow) return;
-    heard.events.push({ id: event.id, reply: !!threadReference(event), refs });
+    const refs: string[] = [];
+    for (const [name, value] of event.tags) {
+      if (name !== "e" || !value || !EVENT_ID.test(value)) continue;
+      if (++heard.size > MAX_HEARD) heard.overflow = true;
+      if (heard.overflow) {
+        heard.events = [];
+        return;
+      }
+      refs.push(value.toLowerCase());
+    }
+    if (refs.length)
+      heard.events.push({
+        id: event.id,
+        // A deletion can carry a reply marker; only thread content replies.
+        reply: isThreadContent(event) && !!threadReference(event),
+        refs,
+      });
   }
 }
 /** Whether something heard that the answers lack refers to one of `rows`:
@@ -56,6 +70,7 @@ function outdated(
   return heard.events.some(
     (event) =>
       !ids.has(event.id) &&
+      !heard.answered.has(event.id) &&
       (replies || !event.reply) &&
       event.refs.some((ref) => rows.has(ref)),
   );
@@ -288,8 +303,6 @@ export function createThreadView({
   // What the session takes in while a hinted read waits, before visibility
   // filtering: hidden evidence can still make the early reads stale.
   let hintedRun: Heard | undefined;
-  // The target read's answers, which the early reads need not repeat.
-  let targetAnswers: (readonly RelayEvent[])[] = [];
   let selectionStaged: readonly RelayEvent[] = [];
   let selectionController: AbortController | undefined;
   let selectionRevision = 0;
@@ -765,6 +778,11 @@ export function createThreadView({
       !owned.signal.aborted &&
       (selecting ? selectionController : controller) === owned;
     let pending: readonly RelayEvent[] = [];
+    // A hinted run's early reads need not repeat what this read answers.
+    const answered = (events: readonly RelayEvent[]) => {
+      if (hintedRun)
+        for (const event of events) hintedRun.answered.add(event.id);
+    };
     const stage = (events: readonly RelayEvent[]) => {
       pending = events;
       if (selecting) selectionStaged = events;
@@ -784,7 +802,7 @@ export function createThreadView({
     overlaysRead.catch(() => undefined);
     const response = await target;
     if (!active()) return "cancelled";
-    if (!selecting) targetAnswers.push(response);
+    if (!selecting) answered(response);
     // The reader verifies the wire response; this pure visibility check does
     // not reconcile the bare candidate into this or another published view.
     // Only the complete target/overlay fold enters shared admission below.
@@ -822,7 +840,7 @@ export function createThreadView({
     }
     const overlays = await overlaysRead;
     if (!active()) return "cancelled";
-    if (!selecting) targetAnswers.push(overlays);
+    if (!selecting) answered(overlays);
     if (!stage(union(pending, related(overlays, id)))) return "error";
     const ids = union(remote, pending)
       .filter(
@@ -837,7 +855,7 @@ export function createThreadView({
         { signal: owned.signal },
       );
       if (!active()) return "cancelled";
-      if (!selecting) targetAnswers.push(tombstones);
+      if (!selecting) answered(tombstones);
       if (!stage(union(pending, related(tombstones, id)))) return "error";
     }
     // Live deletions received while reads were held are retained only by this
@@ -1006,13 +1024,13 @@ export function createThreadView({
         readKind: replace && !(background && older) ? "refresh" : "older",
       });
     // A fresh read never joins an unused early read still in flight.
-    const readRoot = (id: string, fresh = false) =>
+    const readRoot = (id: string, fresh = false, signal = owned.signal) =>
       reader.read([{ ids: [id], "#h": [channelId], limit: 1 }], {
-        signal: owned.signal,
+        signal,
         fresh,
         ...yielding,
       });
-    const readWindow = (id: string, fresh = false) =>
+    const readWindow = (id: string, fresh = false, signal = owned.signal) =>
       reader.read(
         [
           {
@@ -1028,12 +1046,13 @@ export function createThreadView({
               : {}),
           },
         ],
-        { signal: owned.signal, fresh, ...yielding },
+        { signal, fresh, ...yielding },
       );
     // An exact opening that names its root reads that thread while the target
     // read confirms the root, saving a round trip. A different answer, or
     // anything about the thread they did not answer with, leaves them unused.
-    // They start fresh: a shared read may predate what this run hears.
+    // They start fresh, since a shared read may predate what this run hears,
+    // and queue behind the target's reads, which a busy reader serves first.
     // A retarget makes a view exact but keeps its admitting reader, which
     // must read the root before the window.
     const hinted =
@@ -1045,30 +1064,39 @@ export function createThreadView({
       /^[0-9a-f]{64}$/.test(openedRoot)
         ? openedRoot
         : undefined;
-    const early = hinted
-      ? {
-          root: hinted,
-          rootRead: readRoot(hinted, true),
-          window: readWindow(hinted, true),
+    const guess = new AbortController();
+    owned.signal.addEventListener("abort", () => guess.abort(), { once: true });
+    let early:
+      | {
+          root: string;
+          rootRead: Promise<readonly RelayEvent[]>;
+          window: Promise<readonly RelayEvent[]>;
         }
-      : undefined;
-    early?.rootRead.catch(() => undefined);
-    early?.window.catch(() => undefined);
-    const heard: Heard | undefined = early
-      ? { events: [], overflow: false }
+      | undefined;
+    const heard: Heard | undefined = hinted
+      ? { events: [], answered: new Set(), size: 0, overflow: false }
       : undefined;
     hintedRun = heard;
-    targetAnswers = [];
     try {
       if (exact && replace) {
         const revision = selectionRevision;
         const selectedId = messageId;
         const anchor = subthreadId ?? selectedId;
-        const anchorResult = await readTarget(
+        const anchorRead = readTarget(
           anchor,
           owned,
           branchOpening?.sourceThreadId,
         );
+        if (hinted) {
+          early = {
+            root: hinted,
+            rootRead: readRoot(hinted, true, guess.signal),
+            window: readWindow(hinted, true, guess.signal),
+          };
+          early.rootRead.catch(() => undefined);
+          early.window.catch(() => undefined);
+        }
+        const anchorResult = await anchorRead;
         if (!active()) return;
         if (anchorResult !== "selected" && revision === selectionRevision) {
           // The relay answered without a message opened as its own thread's
@@ -1145,10 +1173,11 @@ export function createThreadView({
       // the first window's rows are read only after it.
       // Revalidate once per run, not once per page of a retained-range repair.
       const confirmed = early?.root === threadRoot ? early : undefined;
-      if (!confirmed && hintedRun === heard) hintedRun = undefined;
-      const rootRead = confirmed
-        ? confirmed.rootRead.catch(() => undefined)
-        : readRoot(threadRoot, !!early);
+      if (!confirmed) {
+        guess.abort();
+        if (hintedRun === heard) hintedRun = undefined;
+      }
+      const rootRead = confirmed?.rootRead ?? readRoot(threadRoot, !!early);
       let firstWindow = confirmed?.window;
       // An admitting reader would drop root aux from a window answered
       // before the root; only an unadmitting one overlaps the window.
@@ -1158,18 +1187,12 @@ export function createThreadView({
       }
       let rootResponse = await rootRead;
       if (!active()) return;
-      // A failed or outdated early root read is read again. Replies leave
-      // its answer as it was.
+      // An outdated early root read is read again. Replies leave its answer
+      // as it was.
       if (
-        !rootResponse ||
-        (confirmed &&
-          heard &&
-          outdated(
-            heard,
-            [rootResponse, ...targetAnswers],
-            new Set([threadRoot]),
-            false,
-          ))
+        confirmed &&
+        heard &&
+        outdated(heard, [rootResponse], new Set([threadRoot]), false)
       ) {
         rootResponse = await readRoot(threadRoot, true);
         if (!active()) return;
@@ -1211,7 +1234,7 @@ export function createThreadView({
           if (
             outdated(
               heard,
-              [rootResponse, ...targetAnswers, served],
+              [rootResponse, served],
               new Set([
                 threadRoot,
                 messageId,

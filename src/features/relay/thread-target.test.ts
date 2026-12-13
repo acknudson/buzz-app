@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, assert, expect, it } from "vitest";
 import { createRelaySession } from "./session";
 import { createThreadView } from "./threads";
 import { ReadError } from "./errors";
@@ -374,6 +374,73 @@ it.each([
     expect(h.view.snapshot().replies.map((row) => row.content)).toEqual(shown);
   },
 );
+
+async function hintedReads(named: RelayEvent) {
+  const h = setup(reply.id, false, named.id);
+  const loading = h.view.refresh();
+  await flush();
+  const sent = h.pending.splice(0);
+  // The target's reads queue ahead of the guesses: a busy reader serves them
+  // first.
+  expect(
+    sent.map(({ filters: [filter] }) =>
+      filter?.thread_window ? "window" : (filter?.ids?.[0] ?? "overlays"),
+    ),
+  ).toEqual([reply.id, "overlays", named.id, "window"]);
+  const [target, overlays, namedRoot, namedWindow] = sent;
+  assert(target && overlays && namedRoot && namedWindow);
+  return { h, loading, target, overlays, namedRoot, namedWindow };
+}
+
+it("an opening that names another root stops its guesses once the target answers", async () => {
+  const { h, loading, target, overlays, namedRoot, namedWindow } =
+    await hintedReads(other);
+  target.respond([reply]);
+  overlays.respond([]);
+  await flush();
+  expect(namedRoot.signal?.aborted).toBe(true);
+  expect(namedWindow.signal?.aborted).toBe(true);
+  await respondThread(h);
+  await loading;
+  expect(h.view.snapshot().root?.id).toBe(root.id);
+});
+
+it("an opening that names its root rereads it after a deletion with a reply marker", async () => {
+  const { h, loading, target, overlays, namedRoot, namedWindow } =
+    await hintedReads(root);
+  namedRoot.respond([root]);
+  await threadWindowAnswer(by, namedWindow, []);
+  h.traffic.receive([
+    signed(alice, {
+      kind: 5,
+      content: "",
+      created_at: 30,
+      tags: [["e", root.id, "", "reply"]],
+    }),
+  ]);
+  target.respond([reply]);
+  overlays.respond([]);
+  const reread = await h.sent();
+  expect(reread.filters[0]?.ids).toEqual([root.id]);
+  reread.respond([]);
+  await loading;
+  expect(h.view.snapshot()).toMatchObject({
+    status: "error",
+    rootVerified: undefined,
+  });
+});
+
+it("an opening that names its root does not read it again after it fails", async () => {
+  const { h, loading, target, overlays, namedRoot, namedWindow } =
+    await hintedReads(root);
+  target.respond([reply]);
+  overlays.respond([]);
+  await threadWindowAnswer(by, namedWindow, []);
+  namedRoot.fail(new Error("offline"));
+  await loading;
+  expect(h.pending).toHaveLength(0);
+  expect(h.view.snapshot().status).toBe("error");
+});
 
 it("an opening that names its root does not join a preview's older window read", async () => {
   const h = setup(reply.id, false, root.id);
