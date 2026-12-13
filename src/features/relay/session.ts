@@ -411,9 +411,9 @@ export function createRelaySession(
     revision: number;
     incoming?: "replay" | "live";
   }>(4096, 8 * 1024 * 1024);
-  // `live` marks events from the live stream rather than from a read.
+  // Listeners get the visible events and the batch before visibility filtering.
   const observations = new Set<
-    (events: readonly RelayEvent[], live: boolean) => void
+    (events: readonly RelayEvent[], raw: readonly RelayEvent[]) => void
   >();
   const incomingListeners = new Set<IncomingListener>();
   const liveEventListeners = new Set<LiveListener>();
@@ -1142,7 +1142,6 @@ export function createRelaySession(
     ) => void,
     signal?: AbortSignal,
     provenance?: LiveProvenance,
-    live = false,
   ): readonly RelayEvent[] {
     if (closed) return [];
     const incomingPhase = provenance?.channelId ? provenance.phase : undefined;
@@ -1228,7 +1227,7 @@ export function createRelaySession(
         try {
           for (const listener of observations) {
             if (closed || epoch !== accessEpoch) return;
-            listener(visible, live);
+            listener(visible, events);
           }
         } finally {
           dropBatchLocal();
@@ -3808,8 +3807,11 @@ export function createRelaySession(
       // shown from a resume must not either, or a reply the relay no longer
       // returns would outlive its refresh.
       if (seed || !resume) thread.receive(retained);
-      const receive = (events: readonly RelayEvent[], live: boolean) => {
-        thread.receive(events, live);
+      const receive = (
+        events: readonly RelayEvent[],
+        raw: readonly RelayEvent[],
+      ) => {
+        thread.receive(events, raw);
         // Retained thread evidence can change without a snapshot notification.
         dropBatchLocal();
       };
@@ -4738,14 +4740,7 @@ export function createRelaySession(
       // Notifications and plugin listeners below still get every event.
       const quietBatch = backgroundBatch(events, transport.viewer, shown);
       const visible = quiet.during(quietBatch, () => {
-        const visible = accept(
-          events,
-          true,
-          undefined,
-          undefined,
-          provenance,
-          true,
-        );
+        const visible = accept(events, true, undefined, undefined, provenance);
         // Completion subscribers can synchronously clear, revoke or retire this
         // live delivery. Do not admit its remaining pulses into the new lifetime.
         if (
