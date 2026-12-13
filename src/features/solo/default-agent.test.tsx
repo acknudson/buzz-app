@@ -730,6 +730,69 @@ it("a failed removal after a read begun during the save keeps the Bestie saved s
     expect(status.textContent).toBe("Second");
 });
 
+it("a read begun during a removal doesn't bring the removed Bestie back", async () => {
+  const { account, session, Selection } = accountSession("b".repeat(64));
+  account.read.mockRejectedValueOnce(new Error("offline"));
+  render(<Selection />);
+  await act(async () => {});
+  let write!: () => void;
+  account.write.mockImplementationOnce(
+    () => new Promise<void>((resolve) => (write = resolve)),
+  );
+  let clearing!: Promise<unknown>;
+  act(() => {
+    clearing = clearDefaultAgent(session, "account");
+  });
+  // A composer mounted during the removal reads B and answers after it.
+  render(<Selection />);
+  await act(async () => {
+    write();
+    await clearing;
+  });
+  await act(async () => account.resolve());
+  for (const status of screen.getAllByRole("status"))
+    expect(status.textContent).toBe("First");
+});
+
+it("a Bestie still loading isn't stood in for by the agent last started with", () => {
+  const first = { pubkey: "a".repeat(64), name: "First", managed: true };
+  const second = { pubkey: "b".repeat(64), name: "Second", managed: true };
+  let choices = {
+    status: "ready",
+    complete: false,
+    selectable: [second],
+    archives: { status: "ready", archived: [] as string[] },
+  };
+  const listeners = new Set<() => void>();
+  const session = {
+    agentChoices: {
+      snapshot: () => choices,
+      subscribe: (notify: () => void) => {
+        listeners.add(notify);
+        return () => listeners.delete(notify);
+      },
+      retain: () => () => {},
+      ensure: () => {},
+    },
+  } as unknown as RelaySession;
+  function Selection() {
+    return (
+      <output aria-label="main">
+        {useDefaultAgent(session, "loading")?.name ?? "none"}
+      </output>
+    );
+  }
+  setDefaultAgent("loading", first.pubkey);
+  rememberStartedAgent("loading", second.pubkey);
+  render(<Selection />);
+  expect(screen.getByLabelText("main")).toHaveTextContent("none");
+  act(() => {
+    choices = { ...choices, complete: true, selectable: [first, second] };
+    for (const notify of listeners) notify();
+  });
+  expect(screen.getByLabelText("main")).toHaveTextContent("First");
+});
+
 it("an unavailable Bestie falls through to the agent last started with, for new chats and chats with no history alike", async () => {
   const { account, session } = accountSession("b".repeat(64));
   // The Bestie is offline here, so it isn't offered.

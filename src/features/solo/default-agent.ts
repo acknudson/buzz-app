@@ -352,8 +352,9 @@ function adopt(account: Account, scope: string) {
       (record) => {
         const agent = record ?? undefined;
         if (record !== undefined) recorded.add(account);
-        if ((confirmed.get(account) ?? -1) < started)
-          readValues.set(account, agent);
+        // A save confirmed since the read began is newer than what it found.
+        const late = (confirmed.get(account) ?? -1) >= started;
+        if (!late) readValues.set(account, agent);
         readFailures.delete(account);
         if (started !== revision(account)) {
           if (failedChoices.delete(account)) remember(account, agent);
@@ -363,7 +364,8 @@ function adopt(account: Account, scope: string) {
         if (adopts && agent !== undefined) cache(scope, agent);
         // A choice made meanwhile is known only once it is saved.
         if (adopts) known.add(account);
-        remember(account, adopts ? agent : (saved.get(account) ?? agent));
+        const kept = saved.get(account);
+        remember(account, adopts ? agent : late ? kept : (kept ?? agent));
       },
       (cause) => {
         adopted.delete(account);
@@ -626,12 +628,18 @@ export function useDefaultAgent(
   // and, with an account, the archives are known, so a new chat is never
   // tagged for a stale pick.
   const settled = standing.settled && (!session.mainAgent || read);
+  // A Bestie still loading isn't stood in for by the agent last started with.
+  const lastReady =
+    bestie === undefined || choices.complete || archived.includes(bestie);
   const fallbackReady = !requested && settled && read && choices.complete;
   // The automatic pick waits for the full agent list as well, so it isn't
   // replaced by the first agent while some are still loading.
   const picked = requested
     ? choices.selectable.find((choice) => choice.pubkey === requested)
-    : firstAvailable({ bestie, last, settled }, choices);
+    : firstAvailable(
+        { bestie, last: lastReady ? last : undefined, settled },
+        choices,
+      );
   const fallback =
     !picked && fallbackReady
       ? (choices.selectable.find((choice) => choice.managed) ??
