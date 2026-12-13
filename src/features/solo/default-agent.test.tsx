@@ -647,20 +647,55 @@ it.each(["the save fails first", "the read lands first"])(
   },
 );
 
-it("a refused start gives back the agent last started with, unless a newer start replaced it", () => {
-  const last = () => readView<unknown>("refusals", "solo:last-agent", null);
+it("starts record in the order they were admitted, whichever the relay confirms first", () => {
+  const last = () => readView<unknown>("order", "solo:last-agent", null);
   const a = "a".repeat(64);
   const b = "b".repeat(64);
-  const c = "c".repeat(64);
-  rememberStartedAgent("refusals", a);
-  const refuseB = rememberStartedAgent("refusals", b);
-  refuseB();
-  expect(last()).toBe(a);
-  const refuseB2 = rememberStartedAgent("refusals", b);
-  // A newer start lands before the refusal, and keeps its agent.
-  rememberStartedAgent("refusals", c);
-  refuseB2();
-  expect(last()).toBe(c);
+  rememberStartedAgent("order", a, 1);
+  // Another window's newer start is confirmed first; the older one, confirmed
+  // after it, doesn't replace it.
+  rememberStartedAgent("order", b, 3);
+  rememberStartedAgent("order", a, 2);
+  expect(last()).toBe(b);
+});
+
+it("a retried account read that recovers a failed first choice tags what Agents shows", async () => {
+  const { account, session, Selection } = accountSession("b".repeat(64));
+  account.read.mockRejectedValueOnce(new Error("offline"));
+  account.write.mockRejectedValueOnce(new Error("offline"));
+  let retry!: () => void;
+  function Retry() {
+    retry = useSavedAgentState(session, "account").retry;
+    return null;
+  }
+  render(
+    <>
+      <Selection />
+      <Retry />
+    </>,
+  );
+  await act(async () => {
+    await chooseDefaultAgent(session, "account", "a".repeat(64)).catch(
+      () => {},
+    );
+  });
+  act(() => retry());
+  await act(async () => account.resolve());
+  expect(screen.getByRole("status").textContent).toBe("Second");
+});
+
+it("a failed removal after a late first read keeps the Bestie saved since", async () => {
+  const { account, session, Selection } = accountSession("a".repeat(64));
+  render(<Selection />);
+  await act(() => chooseDefaultAgent(session, "account", "b".repeat(64)));
+  // The read begun before B was saved answers A afterwards.
+  await act(async () => account.resolve());
+  expect(screen.getByRole("status").textContent).toBe("Second");
+  account.write.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => {
+    await clearDefaultAgent(session, "account").catch(() => {});
+  });
+  expect(screen.getByRole("status").textContent).toBe("Second");
 });
 
 it("an unavailable Bestie falls through to the agent last started with, for new chats and chats with no history alike", async () => {

@@ -20,6 +20,8 @@ const KEY = "solo:default-agent";
 // agent picked for them. They stay on this device and never write the
 // account's.
 const LAST = "solo:last-agent";
+// When the start recorded there was admitted, so starts record in order.
+const LAST_AT = "solo:last-agent-at";
 type Account = NonNullable<RelaySession["mainAgent"]>;
 /** What reading the Bestie needs: the account record, when there is one. */
 type BestieSession = { mainAgent?: RelaySession["mainAgent"] };
@@ -45,6 +47,9 @@ const known = new WeakSet<Account>();
 // here. A read that found no record leaves an account out.
 const recorded = new WeakSet<Account>();
 const saving = new WeakMap<Account, number>();
+// The revision at each account's latest save confirmed here. A read begun
+// before it is older than that save, so it is no fallback for a later failure.
+const confirmed = new WeakMap<Account, number>();
 // The choice each account's latest save here is writing, which this window
 // shows until it settles, whatever another window caches meanwhile. One entry
 // per save, so only that save's end clears it.
@@ -60,14 +65,6 @@ function remember(account: Account, agent: string | undefined) {
   readErrors.delete(account);
   notifySaved();
 }
-// Accounts whose failed choice here fell back to what the account read
-// found. That isn't known for the account's store, since a choice was asked
-// for during the read, but new chats tag it rather than the failed choice.
-const recovered = new WeakSet<Account>();
-function recover(account: Account, agent: string | undefined) {
-  recovered.add(account);
-  remember(account, agent);
-}
 /** Saves `agent`, or none, to the account; its choice is known once saved. */
 async function save(account: Account, agent: string | null) {
   saving.set(account, (saving.get(account) ?? 0) + 1);
@@ -80,6 +77,7 @@ async function save(account: Account, agent: string | null) {
     saved.set(account, agent ?? undefined);
     // A failed choice after this falls back to it, not to an older read.
     readValues.set(account, agent ?? undefined);
+    confirmed.set(account, revision(account));
     known.add(account);
     recorded.add(account);
   } finally {
@@ -106,11 +104,6 @@ function cache(scope: string, agent: string | null) {
   notifySaved();
   return saves;
 }
-function clearLast(scope: string) {
-  if (writeView(scope, LAST, null)) unsavedLast.delete(scope);
-  else unsavedLast.set(scope, null);
-  notifySaved();
-}
 function cacheLast(scope: string, agent: string) {
   const saves = writeView(scope, LAST, agent);
   if (saves) unsavedLast.delete(scope);
@@ -123,48 +116,21 @@ export function setDefaultAgent(scope: string, pubkey: string) {
   return cache(scope, /^[0-9a-f]{64}$/.test(pubkey) ? pubkey : null);
 }
 
-// Starts recorded this session, by scope, in start order, over the automatic
-// pick they began from, so a refused start gives back the newest one still
-// standing.
-const starts = new Map<
-  string,
-  { base: string | undefined; entries: { agent: string; refused: boolean }[] }
->();
-function standingStart(scope: string) {
-  const record = starts.get(scope);
-  if (!record) return undefined;
-  for (let index = record.entries.length - 1; index >= 0; index--) {
-    const entry = record.entries[index];
-    if (entry && !entry.refused) return entry.agent;
-  }
-  return record.base;
-}
-
-/** Starting a new chat makes its agent the one later new chats tag on this
- * device whenever there is no Bestie. It never touches the Bestie, which wins
- * when new chats read the two, so it needs no wait for the account's. Returns
- * what undoes it when the relay refuses that start: the automatic pick goes
- * back to the newest start not refused, unless something else replaced it. */
-export function rememberStartedAgent(scope: string, pubkey: string) {
-  if (!/^[0-9a-f]{64}$/.test(pubkey)) return () => {};
-  let record = starts.get(scope);
-  // Replaced since by something else, so earlier starts no longer stand.
-  if (!record || lastAgent(scope) !== standingStart(scope)) {
-    record = { base: lastAgent(scope), entries: [] };
-    starts.set(scope, record);
-  }
-  const entry = { agent: pubkey, refused: false };
-  record.entries.push(entry);
-  cacheLast(scope, pubkey);
-  return () => {
-    if (entry.refused) return;
-    const before = standingStart(scope);
-    entry.refused = true;
-    const after = standingStart(scope);
-    if (before === after || lastAgent(scope) !== before) return;
-    if (after === undefined) clearLast(scope);
-    else cacheLast(scope, after);
-  };
+/** A start the relay took makes its agent the one later new chats tag on
+ * this device whenever there is no Bestie. It never touches the Bestie, which
+ * wins when new chats read the two. `at` is when the start was admitted, so a
+ * start older than the one recorded, as from another window, doesn't replace
+ * it. */
+export function rememberStartedAgent(
+  scope: string,
+  pubkey: string,
+  at = Date.now(),
+) {
+  if (!/^[0-9a-f]{64}$/.test(pubkey)) return false;
+  const recorded = readView<unknown>(scope, LAST_AT, null);
+  if (typeof recorded === "number" && recorded > at) return false;
+  writeView(scope, LAST_AT, at);
+  return cacheLast(scope, pubkey);
 }
 
 /** Abandon a failed account replacement without overwriting a newer device
@@ -199,7 +165,7 @@ export async function chooseDefaultAgent(
     // Initial-read recovery must not replace an already settled account choice.
     if (revision(account) === attempt && !saved.has(account)) {
       if (readValues.has(account)) {
-        recover(account, readValues.get(account));
+        remember(account, readValues.get(account));
       } else if (readFailures.has(account)) {
         adopted.delete(account);
         readErrors.set(
@@ -236,7 +202,7 @@ export async function clearDefaultAgent(session: RelaySession, scope: string) {
     if (revision(account) === attempt) {
       if (previous) setDefaultAgent(scope, previous);
       if (readValues.has(account)) {
-        recover(account, readValues.get(account));
+        remember(account, readValues.get(account));
       } else if (readFailures.has(account)) {
         adopted.delete(account);
         readErrors.set(
@@ -383,10 +349,11 @@ function adopt(account: Account, scope: string) {
       (record) => {
         const agent = record ?? undefined;
         if (record !== undefined) recorded.add(account);
-        readValues.set(account, agent);
+        if ((confirmed.get(account) ?? -1) <= started)
+          readValues.set(account, agent);
         readFailures.delete(account);
         if (started !== revision(account)) {
-          if (failedChoices.delete(account)) recover(account, agent);
+          if (failedChoices.delete(account)) remember(account, agent);
           return;
         }
         const adopts = !explicit.has(account);
@@ -561,13 +528,6 @@ function useBestie(session: BestieSession, scope: string) {
     pendingSnapshot,
     pendingSnapshot,
   );
-  const knownSnapshot = () =>
-    !!account && (known.has(account) || recovered.has(account));
-  const isKnown = useSyncExternalStore(
-    subscribeSaved,
-    knownSnapshot,
-    knownSnapshot,
-  );
   return {
     read: adoption.read,
     chosen,
@@ -575,7 +535,7 @@ function useBestie(session: BestieSession, scope: string) {
       ? chosen
       : pending
         ? (pending.agent ?? undefined)
-        : isKnown
+        : adoption.read && !adoption.error
           ? adoption.agent
           : chosen,
   };

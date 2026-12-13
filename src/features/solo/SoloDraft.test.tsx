@@ -901,9 +901,9 @@ it("keeps the chosen agent through draft remount, first send, refused-start reco
   ]);
   expect(readView("test", "solo:new-draft:agents", null)).toBeNull();
   resumed.unmount();
-  // New chat opens again with the agent the last one started with.
+  // A start the relay hasn't taken yet isn't the agent last started with.
   render(view());
-  await waitFor(() => expect(sendingTo("Outside agent")).toBeInTheDocument());
+  await waitFor(() => expect(sendingTo("Member agent")).toBeInTheDocument());
   await refuse();
   await waitFor(() =>
     expect(onFailed).toHaveBeenCalledWith(
@@ -1192,11 +1192,11 @@ it("a refused start keeps an agent picked in New chat while it was starting", as
   first.unmount();
   // While the start is pending, the cleared New chat gets a new pick.
   render(view());
-  await waitFor(() => expect(sendingTo("Outside agent")).toBeInTheDocument());
+  await waitFor(() => expect(sendingTo("Member agent")).toBeInTheDocument());
   await user.click(
-    screen.getByRole("button", { name: "Send to Member agent" }),
+    screen.getByRole("button", { name: "Send to Outside agent" }),
   );
-  expect(sendingTo("Member agent")).toBeInTheDocument();
+  expect(sendingTo("Outside agent")).toBeInTheDocument();
   await refuse();
   await waitFor(() =>
     expect(onFailed).toHaveBeenCalledWith(
@@ -1207,9 +1207,9 @@ it("a refused start keeps an agent picked in New chat while it was starting", as
   expect(screen.getByRole("textbox")).toHaveTextContent("Ask @Outside agent");
   // The newer pick stays; the refused start's emptied pill doesn't replace it.
   expect(readView("test", "solo:new-draft:agents", null)).toEqual([
-    { pubkey: "a".repeat(64), name: "Member agent" },
+    { pubkey: outside, name: "Outside agent" },
   ]);
-  // The refused start no longer counts as the agent last started with.
+  // The refused start never counts as the agent last started with.
   expect(readView("test", "solo:last-agent", null)).toBe("a".repeat(64));
 });
 it("a pick after a refused start's agent comes back replaces it across remounts", async () => {
