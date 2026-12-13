@@ -789,6 +789,34 @@ it("an agent last started with that is briefly unavailable is stood in for, not 
   expect(screen.getByLabelText("main")).toHaveTextContent("Second");
 });
 
+it("tags an available agent last started with while the agent list can't be fully read", () => {
+  const second = { pubkey: "b".repeat(64), name: "Second", managed: true };
+  const choices = {
+    status: "ready",
+    complete: false,
+    selectable: [second],
+    archives: { status: "ready", archived: [] as string[] },
+  };
+  const session = {
+    agentChoices: {
+      snapshot: () => choices,
+      subscribe: () => () => {},
+      retain: () => () => {},
+      ensure: () => {},
+    },
+  } as unknown as RelaySession;
+  function Selection() {
+    return (
+      <output aria-label="main">
+        {useDefaultAgent(session, "partial")?.name}
+      </output>
+    );
+  }
+  rememberStartedAgent("partial", second.pubkey);
+  render(<Selection />);
+  expect(screen.getByLabelText("main")).toHaveTextContent("Second");
+});
+
 it("keeps automatic picks on the device and saves explicit choices to the account", async () => {
   const { account, session, Selection } = accountSession(undefined);
   render(<Selection />);

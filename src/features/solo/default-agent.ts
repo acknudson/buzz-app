@@ -631,10 +631,7 @@ export function useDefaultAgent(
   // replaced by the first agent while some are still loading.
   const picked = requested
     ? choices.selectable.find((choice) => choice.pubkey === requested)
-    : firstAvailable(
-        { bestie, last: fallbackReady ? last : undefined, settled },
-        choices,
-      );
+    : firstAvailable({ bestie, last, settled }, choices);
   const fallback =
     !picked && fallbackReady
       ? (choices.selectable.find((choice) => choice.managed) ??
