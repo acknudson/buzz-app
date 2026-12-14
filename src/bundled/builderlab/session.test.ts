@@ -41,7 +41,6 @@ it("reads each native session's account once and fences requests and viewers to 
     canUseRemoteAgents: true,
     canUseBuilderlabDecisions: false,
     canUseHostedTranscription: false,
-    canUseRemoteAttention: false,
   });
   expect(h.request).toHaveBeenLastCalledWith({
     path: "/api/goose/v1/auth/me",
@@ -202,7 +201,6 @@ it("keeps permissions at most a minute old as the session is read, without retir
         canUseRemoteAgents: false,
         canUseBuilderlabDecisions: true,
         canUseHostedTranscription: false,
-        canUseRemoteAttention: false,
       },
     });
     expect(h.request).toHaveBeenCalledTimes(2);
@@ -238,36 +236,6 @@ it("rejects a wait for fresh permissions when its signal aborts, leaving the che
     await expect
       .poll(() => session.snapshot().checkingPermissions)
       .toBeUndefined();
-  } finally {
-    session.dispose();
-    clock.mockRestore();
-  }
-});
-
-it("reads the remote attention capability at sign-in and when it changes", async () => {
-  const clock = vi.spyOn(Date, "now");
-  const h = federatedFixture();
-  h.request.mockResolvedValueOnce({
-    status: 200,
-    headers: {},
-    body: '{"subject":"user","capabilities":{"can_use_remote_attention":true}}',
-  });
-  const session = createNativeSession(h.service);
-  try {
-    await session.signIn();
-    await expect.poll(() => session.snapshot().status).toBe("signed-in");
-    expect(session.snapshot().account?.canUseRemoteAttention).toBe(true);
-    const listener = vi.fn();
-    session.subscribe(listener);
-    clock.mockReturnValue(Date.now() + 60_000);
-    h.request.mockResolvedValueOnce({
-      status: 200,
-      headers: {},
-      body: '{"capabilities":{"can_use_remote_attention":false}}',
-    });
-    await fresh(session);
-    expect(session.snapshot().account?.canUseRemoteAttention).toBe(false);
-    expect(listener).toHaveBeenCalled();
   } finally {
     session.dispose();
     clock.mockRestore();

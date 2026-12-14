@@ -54,7 +54,6 @@ async function fixture(first: HostResponse = SAMPLE) {
         canUseRemoteAgents: false,
         canUseBuilderlabDecisions: false,
         canUseHostedTranscription: false,
-        canUseRemoteAttention: false,
       },
     }),
     undefined,

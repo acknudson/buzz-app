@@ -226,7 +226,6 @@ describe("the NIP-FI sign-in", () => {
         canUseRemoteAgents: true,
         canUseBuilderlabDecisions: false,
         canUseHostedTranscription: false,
-        canUseRemoteAttention: false,
       },
     });
     expect(fi.service.signIn).toHaveBeenCalledOnce();

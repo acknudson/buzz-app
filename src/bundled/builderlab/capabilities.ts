@@ -2,14 +2,12 @@ export type Capabilities = Readonly<{
   canUseRemoteAgents: boolean;
   canUseBuilderlabDecisions: boolean;
   canUseHostedTranscription: boolean;
-  canUseRemoteAttention: boolean;
 }>;
 
 const capabilityFields = {
   canUseRemoteAgents: "can_use_remote_agents",
   canUseBuilderlabDecisions: "can_use_builderlab_decisions",
   canUseHostedTranscription: "can_use_hosted_transcription",
-  canUseRemoteAttention: "can_use_remote_attention",
 } as const satisfies Record<keyof Capabilities, string>;
 const capabilityKeys = Object.keys(capabilityFields) as (keyof Capabilities)[];
 

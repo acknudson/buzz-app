@@ -27,7 +27,6 @@ async function fixture(reply: HostResponse | (() => Promise<HostResponse>)) {
         canUseRemoteAgents: false,
         canUseBuilderlabDecisions: false,
         canUseHostedTranscription: false,
-        canUseRemoteAttention: false,
       },
     }),
     undefined,

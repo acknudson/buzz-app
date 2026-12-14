@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, describe as suite, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { AgentSaveState } from "../../features/agents/AgentSaveButton";
 import type { Context } from "../../plugins/author";
 import { createTab, describe } from "./Tab";
@@ -1861,97 +1861,84 @@ it("confirms deleting an Interest whose only watch was skipped", () => {
   expect(screen.getByRole("alertdialog")).toBeTruthy();
   expect(save).not.toHaveBeenCalled();
 });
-suite("a hosted agent's attention", () => {
-  const hostedAgent = {
-    key: "membership-h",
-    pubkey: "h",
-    owner: viewer,
-    relay: "wss://example.com",
-    name: "Hal",
-    place: "hosted",
-    attention: {},
-    skipped: {},
-    timers: {},
-    attentionEnabled: false,
-  };
-  const shown = {
-    timers: {},
-    attention: {
-      "interest/digest": {
-        slug: "interest/digest",
-        modifiedAt: 0,
-        value: { type: "interest", instructions: "Post the daily digest." },
-      },
-      "watch/daily": {
-        slug: "watch/daily",
-        modifiedAt: 0,
-        value: {
-          type: "timer",
-          interest_id: "digest",
-          enabled: true,
-          prompt: "Post it.",
-          armed_at: Math.floor(Date.now() / 1000),
-          interval_secs: 86_400,
-          max_occurrences: null,
-          expires_at: null,
-        },
+const hostedAgent = {
+  key: "membership-h",
+  pubkey: "h",
+  owner: viewer,
+  relay: "wss://example.com",
+  name: "Hal",
+  place: "hosted",
+  attention: {},
+  skipped: {},
+  timers: {},
+  attentionEnabled: false,
+};
+const hostedAnswer = {
+  shown: true,
+  timers: {},
+  attention: {
+    "interest/digest": {
+      slug: "interest/digest",
+      modifiedAt: 0,
+      value: { type: "interest", instructions: "Post the daily digest." },
+    },
+    "watch/daily": {
+      slug: "watch/daily",
+      modifiedAt: 0,
+      value: {
+        type: "timer",
+        interest_id: "digest",
+        enabled: true,
+        prompt: "Post it.",
+        armed_at: Math.floor(Date.now() / 1000),
+        interval_secs: 86_400,
+        max_occurrences: null,
+        expires_at: null,
       },
     },
-  };
-  function setup(hostedAttention: () => Promise<unknown>) {
-    const read = vi.fn(hostedAttention);
-    const snapshot = { status: "ready", running: [] };
-    const disconnected = { status: "disconnected", ...community };
-    const ctx = {
-      react: React,
-      agents: {
-        presentWatch: () => undefined,
-        snapshot: () => snapshot,
-        subscribe: () => () => {},
-        save: vi.fn(),
-        hostedAttention: () => read,
-      },
-      relay: { snapshot: () => disconnected, subscribe: () => () => {} },
-    } as unknown as Context;
-    render(
-      React.createElement(createTab(ctx), { agent: hostedAgent as never }),
-    );
-    return { ctx, read };
-  }
+  },
+};
+function renderHosted(read: () => Promise<unknown>) {
+  const hostedAttention = vi.fn(read);
+  const snapshot = { status: "ready", running: [] };
+  const disconnected = { status: "disconnected", ...community };
+  const ctx = {
+    react: React,
+    agents: {
+      presentWatch: () => undefined,
+      snapshot: () => snapshot,
+      subscribe: () => () => {},
+      save: vi.fn(),
+      hostedAttention: () => hostedAttention,
+    },
+    relay: { snapshot: () => disconnected, subscribe: () => () => {} },
+  } as unknown as Context;
+  render(React.createElement(createTab(ctx), { agent: hostedAgent as never }));
+  return { ctx, hostedAttention };
+}
 
-  it("shows it from its provider, without controls", async () => {
-    const { ctx, read } = setup(async () => shown);
-    expect(screen.getByText("Loading watches…")).toBeTruthy();
-    const page = screen.getByRole("region", { name: "Attention" });
-    expect(
-      await within(page).findByRole("heading", { name: "digest" }),
-    ).toBeTruthy();
-    expect(within(page).getByText(/runs on its host/)).toBeTruthy();
-    expect(within(page).getAllByText("Active")).toHaveLength(2);
-    // Its provider runs it: nothing here pauses or deletes it.
-    expect(
-      within(page).queryByRole("button", { name: /status for/ }),
-    ).toBeNull();
-    expect(ctx.agents.save).not.toHaveBeenCalled();
-    // Read once when the tab opened, and not again on its own.
-    expect(read).toHaveBeenCalledTimes(1);
-  });
+it("shows a hosted agent's attention from its provider, without controls", async () => {
+  const { ctx, hostedAttention } = renderHosted(async () => hostedAnswer);
+  const page = screen.getByRole("region", { name: "Attention" });
+  expect(within(page).getByText("Loading watches…")).toBeTruthy();
+  expect(
+    await within(page).findByRole("heading", { name: "digest" }),
+  ).toBeTruthy();
+  expect(within(page).getByText(/runs on its host/)).toBeTruthy();
+  expect(within(page).getAllByText("Active")).toHaveLength(2);
+  // Its provider runs it: nothing here pauses or deletes it.
+  expect(within(page).queryByRole("button", { name: /status for/ })).toBeNull();
+  expect(ctx.agents.save).not.toHaveBeenCalled();
+  expect(hostedAttention).toHaveBeenCalledTimes(1);
+});
 
-  it("says it isn't available when its provider no longer offers it", async () => {
-    setup(async () => undefined);
-    expect(
-      await screen.findByText("Hal's attention isn't available."),
-    ).toBeTruthy();
+it("reads a hosted agent's attention again on Retry after a failure", async () => {
+  const { hostedAttention } = renderHosted(async () => {
+    throw new Error("Builderlab is unavailable.");
   });
-
-  it("reads it again on Retry after a failure", async () => {
-    const { read } = setup(async () => {
-      throw new Error("Builderlab is unavailable.");
-    });
-    expect(await screen.findByText("Builderlab is unavailable.")).toBeTruthy();
-    read.mockResolvedValue(shown);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByRole("heading", { name: "digest" })).toBeTruthy();
-    expect(read).toHaveBeenCalledTimes(2);
-  });
+  expect(await screen.findByText("Builderlab is unavailable.")).toBeTruthy();
+  hostedAttention.mockResolvedValue(hostedAnswer);
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("heading", { name: "digest" })).toBeTruthy();
+  expect(hostedAttention).toHaveBeenCalledTimes(2);
 });

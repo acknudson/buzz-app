@@ -680,7 +680,7 @@ export function createAgentClient(
       );
     },
     /** The agent's attention in its community, as Builderlab holds and runs
-     * it; the app's version is sent along. */
+     * it; whether to show it to this owner is Builderlab's answer. */
     async attention(
       agent: Pick<RemoteAgent, "id">,
       community: string,

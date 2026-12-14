@@ -1396,33 +1396,27 @@ export type RemoteAgentType = Readonly<{
       }>,
     ): Promise<void>;
   }>;
-  /** Its agents' attention as the provider holds and runs it, for their owner
-   * to see. Without it, its agents show none. */
-  attention?: Readonly<{
-    /** Whether the provider offers the agent's attention now. */
-    offered(pubkey: string): boolean;
-    /** Calls `listener` when `offered` may answer differently. */
-    subscribe(listener: () => void): () => void;
-    read(
-      input: Readonly<{
-        pubkey: string;
-        community: string;
-        signal: AbortSignal;
-      }>,
-    ): Promise<HostedAttention>;
-  }>;
+  /** Reads the agent's attention as its provider holds and runs it, for its
+   * owner to see. Without it, its agents show no attention. */
+  attention?(
+    input: Readonly<{ pubkey: string; community: string; signal: AbortSignal }>,
+  ): Promise<HostedAttention>;
   /** Stops it and deletes its key. An agent already gone counts as removed. */
   remove(
     input: Readonly<{ pubkey: string; community: string; signal: AbortSignal }>,
   ): Promise<void>;
 }>;
 /** A hosted agent's attention as its provider shows it to the owner:
- * its Interests and watches by slug, as an agent here holds them, and its
- * timers' run state by slug. */
-export type HostedAttention = Readonly<{
-  attention: Readonly<Record<string, AttentionObject>>;
-  timers: Readonly<Record<string, TimerState>>;
-}>;
+ * `shown` false when the provider shows none to this owner. Otherwise its
+ * Interests and watches by slug, as an agent here holds them, and its timers'
+ * run state by slug. */
+export type HostedAttention =
+  | Readonly<{ shown: false }>
+  | Readonly<{
+      shown: true;
+      attention: Readonly<Record<string, AttentionObject>>;
+      timers: Readonly<Record<string, TimerState>>;
+    }>;
 /** A hosted agent's instructions, read and replaced through its provider. */
 export type HostedInstructions = Readonly<{
   get(signal?: AbortSignal): Promise<string>;
@@ -2115,9 +2109,8 @@ export type Agents = {
    * with the agent's community connection. */
   hostedInstructions(agent: AgentKey): HostedInstructions | undefined;
   /** Reads a hosted agent's attention through its provider; undefined unless
-   * the agent is hosted here and its provider offers it now. Each read stops
-   * with the agent's community connection. Agents' `subscribe` hears when
-   * the offer changes. */
+   * the agent is hosted here and its provider offers it. Each read stops
+   * with the agent's community connection. */
   hostedAttention(
     agent: AgentKey,
   ): ((signal?: AbortSignal) => Promise<HostedAttention>) | undefined;

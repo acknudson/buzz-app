@@ -26,7 +26,6 @@ const credential = (revision: string): Credential => ({
     canUseRemoteAgents: true,
     canUseBuilderlabDecisions: true,
     canUseHostedTranscription: false,
-    canUseRemoteAttention: false,
   },
 });
 const request = {
@@ -157,7 +156,6 @@ it("sends nothing to Builderlab unless the account may use decisions", async () 
       canUseRemoteAgents: true,
       canUseBuilderlabDecisions: false,
       canUseHostedTranscription: false,
-      canUseRemoteAttention: false,
     },
   }));
   await session.signIn();
@@ -216,7 +214,6 @@ it("offers Builderlab while signed in, ready only while the account may use deci
       ...credential("first").account,
       canUseBuilderlabDecisions: allowed,
       canUseHostedTranscription: false,
-      canUseRemoteAttention: false,
     },
   }));
   const decide = vi.fn<BuilderlabDecide>();

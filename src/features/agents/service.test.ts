@@ -18308,48 +18308,6 @@ it("offers no instructions for a hosted agent whose provider has none", async ()
   expect(service.hostedInstructions(hostedKey)).toBeUndefined();
 });
 
-it("offers a hosted agent's attention while its provider does, and tells subscribers when that changes", async () => {
-  const { service, plugin } = await setup();
-  const { type, remote } = cloud();
-  let offered = false;
-  const listeners = new Set<() => void>();
-  const read = vi.fn(
-    async (_: { pubkey: string; community: string; signal: AbortSignal }) =>
-      ({ attention: {}, timers: {} }) as const,
-  );
-  plugin.agents.register({
-    ...type,
-    remote: {
-      ...remote,
-      attention: {
-        offered: () => offered,
-        subscribe: (listener) => {
-          listeners.add(listener);
-          return () => listeners.delete(listener);
-        },
-        read,
-      },
-    },
-  });
-  await service.create({ type: "example/cloud", name: "Sky" });
-  expect(service.hostedAttention(hostedKey)).toBeUndefined();
-  const heard = vi.fn();
-  service.subscribe(heard);
-  offered = true;
-  for (const listener of listeners) listener();
-  expect(heard).toHaveBeenCalled();
-  await expect(service.hostedAttention(hostedKey)?.()).resolves.toEqual({
-    attention: {},
-    timers: {},
-  });
-  expect(read).toHaveBeenCalledWith({
-    pubkey: hostedKey,
-    community: "wss://relay.example.test",
-    signal: expect.any(AbortSignal),
-  });
-  expect(service.hostedAttention("f".repeat(64))).toBeUndefined();
-});
-
 it("refuses to stop a hosted agent whose provider cannot", async () => {
   const { service, plugin } = await setup();
   const { type } = cloud();

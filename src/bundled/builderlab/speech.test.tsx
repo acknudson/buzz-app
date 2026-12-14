@@ -25,7 +25,6 @@ const credential = (revision: string, transcription = true): Credential => ({
     canUseRemoteAgents: true,
     canUseBuilderlabDecisions: true,
     canUseHostedTranscription: transcription,
-    canUseRemoteAttention: false,
   },
 });
 const request = {

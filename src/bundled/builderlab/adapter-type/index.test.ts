@@ -37,7 +37,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function fixture(subject = "account-a", attention = false) {
+async function fixture(subject = "account-a") {
   const session = createTestSession(
     async () => ({
       revision: "credential",
@@ -47,7 +47,6 @@ async function fixture(subject = "account-a", attention = false) {
         canUseRemoteAgents: true,
         canUseBuilderlabDecisions: false,
         canUseHostedTranscription: false,
-        canUseRemoteAttention: attention,
       },
     }),
     undefined,
@@ -371,7 +370,6 @@ it("rejects a stop at once when signed out, without signing in or reaching Build
       canUseRemoteAgents: true,
       canUseBuilderlabDecisions: false,
       canUseHostedTranscription: false,
-      canUseRemoteAttention: false,
     },
   }));
   const session = createTestSession(acquire, undefined, {
@@ -521,16 +519,3 @@ it("refuses instructions the provider cannot take, and an agent it does not list
     "Agent not found in this Builderlab account.",
   );
 });
-
-it.each([true, false])(
-  "offers a hosted agent's attention only to an account that can use it (%s)",
-  async (attention) => {
-    const { remote, session } = await fixture("account-a", attention);
-    expect(remote.attention?.offered(pubkey)).toBe(attention);
-    const heard = vi.fn();
-    remote.attention?.subscribe(heard);
-    session.signOut();
-    expect(remote.attention?.offered(pubkey)).toBe(false);
-    expect(heard).toHaveBeenCalled();
-  },
-);

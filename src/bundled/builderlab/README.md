@@ -298,10 +298,6 @@ session as `Authorization: Bearer`, as for the build's other Builderlab calls;
 the token never reaches the webview. A 401 there refuses only that call, and
 native asks the adapter once whether the session still stands.
 
-It offers a hosted agent's Attention tab the same way: `remote.attention.offered`
-is true while signed in with `capabilities.can_use_remote_attention`, and the
-tab reads `get-agent-attention` only when opened.
-
 It offers Builderlab as a speech to text provider the same way, reading
 `capabilities.can_use_hosted_transcription`, but like remote agents it signs
 in at the server of the community in view, since the call bills that

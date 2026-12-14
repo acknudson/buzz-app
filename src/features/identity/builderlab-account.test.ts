@@ -31,7 +31,6 @@ const credential: Credential = {
     canUseRemoteAgents: false,
     canUseBuilderlabDecisions: false,
     canUseHostedTranscription: false,
-    canUseRemoteAttention: false,
   },
 };
 const pubkey = "ab".repeat(32);

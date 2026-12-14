@@ -53,7 +53,6 @@ async function fixture(canUseRemoteAgents = true) {
         canUseRemoteAgents,
         canUseBuilderlabDecisions: false,
         canUseHostedTranscription: false,
-        canUseRemoteAttention: false,
       },
     }),
     undefined,

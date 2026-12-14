@@ -230,7 +230,6 @@ it.each([
         canUseRemoteAgents,
         canUseBuilderlabDecisions: false,
         canUseHostedTranscription: false,
-        canUseRemoteAttention: false,
       },
     }));
     await session.signIn();

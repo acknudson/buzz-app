@@ -26,7 +26,6 @@ function setup(loginAvailable = true, openSignIn?: () => void) {
       canUseRemoteAgents: false,
       canUseBuilderlabDecisions: false,
       canUseHostedTranscription: false,
-      canUseRemoteAttention: false,
     },
   }));
   const revoke = vi.fn();
@@ -75,7 +74,6 @@ it("app links and apps_open use the Settings account and replace its guest lifet
       canUseRemoteAgents: false,
       canUseBuilderlabDecisions: false,
       canUseHostedTranscription: false,
-      canUseRemoteAttention: false,
     },
   });
   await act(() => session.signIn());
@@ -136,7 +134,6 @@ it("closing an observing app panel does not cancel Settings' pending login", asy
         canUseRemoteAgents: false,
         canUseBuilderlabDecisions: false,
         canUseHostedTranscription: false,
-        canUseRemoteAttention: false,
       },
     });
     await login;
