@@ -100,10 +100,13 @@ export type FileCardProps = Readonly<{
   onOpenLink(url: string): boolean;
   onPreview?: (() => void) | undefined;
   typeLabel?: string | undefined;
-  /** One more button on a card with `onPreview`, drawn before Download in
-   * the host's style, as Copy. Swap `icon` and `label` to show what it did,
-   * such as a check after copying. Buzz 1.0.18 and later; older hosts leave
-   * it out. */
+  /** One more button on a card with `onPreview`, before Download, drawn
+   * like Download, such as Copy or Show files. The renderer decides when it
+   * shows and what it does; the host only draws it and calls `onClick`.
+   * `label` is the button's accessible name, so keep it stable and show a
+   * result by swapping `icon`, with the renderer's own `role="status"`
+   * beside the card saying what happened. Hosts without
+   * `FileCardComponent.supportsAction` leave it out. */
   action?: FileCardAction | undefined;
 }>;
 export type FileCardAction = Readonly<{
@@ -111,12 +114,19 @@ export type FileCardAction = Readonly<{
   icon: ReactElement;
   onClick(): void;
 }>;
+/** The host's file card, as attachment renderers receive it. */
+export type FileCardComponent = ComponentType<FileCardProps> &
+  Readonly<{
+    /** Draws `FileCardProps.action`. Older hosts lack it and ignore the
+     * prop, so a renderer checks it before relying on its action. */
+    supportsAction?: true;
+  }>;
 export type AttachmentRendererProps = Readonly<{
   attachment: Attachment;
   source: string;
   placement?: "message" | "composer";
   message?: ChannelMessage | undefined;
-  FileCard?: ComponentType<FileCardProps> | undefined;
+  FileCard?: FileCardComponent | undefined;
   onRemove?: (() => void) | undefined;
   /** The slot the host draws the card in, present only when its renderer
    * sets `rail` and the card sits in a message's preview rail, as

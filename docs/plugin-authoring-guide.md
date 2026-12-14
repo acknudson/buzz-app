@@ -771,9 +771,13 @@ apply. Photos and videos stay out of the rail, above it. Like `SmallCard`,
 this needs Buzz 1.0.16, so set `"minBuzzVersion": "1.0.16"`.
 
 A renderer that draws the host's `FileCard` and passes `onPreview` can add one
-button before Download with `action: { label, icon, onClick }`, such as Copy.
-The host draws it like Download. Swap `icon` and `label` to show the result,
-such as a check after copying. Buzz 1.0.18 and later; older hosts leave it out.
+button before Download with `action: { label, icon, onClick }`, such as Copy
+for a text file or Show files for an archive. The host draws it like Download.
+`label` is its accessible name, so keep it stable: show a result by swapping
+`icon`, such as to a check after copying, and say it in your own empty
+`role="status"` element beside the card. Check `FileCard.supportsAction`
+first; a host without it ignores `action`, so leave whatever it would replace
+in your panel.
 
 `ctx.conversation.ui.SmallCard` follows all of these, so drawing it is the
 simplest way to opt in. Pass it `url`, `open` and `dismiss` from your props,

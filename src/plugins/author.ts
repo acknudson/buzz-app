@@ -193,6 +193,7 @@ export type {
   AttachmentRenderer,
   AttachmentRendererProps,
   FileCardAction,
+  FileCardComponent,
   FileCardProps,
   ComposerToolProps,
   ComposerTool,

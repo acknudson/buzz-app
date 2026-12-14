@@ -164,7 +164,7 @@ export function FileAttachment({
             />
           </div>
           {extra && (
-            <span className={styles.fileExtraAction}>
+            <span className={styles.fileExtraAction} data-copy-skip>
               <IconButton
                 aria-label={extra.label}
                 title={extra.label}
@@ -303,6 +303,9 @@ export function FileAttachment({
     </a>
   );
 }
+
+// Marks this host as drawing `FileCardProps.action`.
+FileAttachment.supportsAction = true as const;
 
 /** The download action beside a preview card: a source/name change mounts a
  * fresh download lifetime, retiring old results. */
