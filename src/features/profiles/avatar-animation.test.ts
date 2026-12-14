@@ -275,3 +275,47 @@ it("checks one URL saved as two types separately", async () => {
     vi.unstubAllGlobals();
   }
 });
+
+it("frees a desktop check slot whose response never arrives", async () => {
+  vi.useFakeTimers();
+  const gif = fixture("gif");
+  const desktop = (name: string) =>
+    `buzz-media://localhost/${encodeURIComponent(
+      `https://relay.example/media/${name.repeat(64)}.gif`,
+    )}`;
+  const stalled = desktop("5");
+  const alsoStalled = desktop("6");
+  const healthy = desktop("7");
+  const requested: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    (source: string, init: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        requested.push(source);
+        if (source === healthy) resolve(new Response(gif));
+        init.signal?.addEventListener(
+          "abort",
+          () => reject(init.signal?.reason),
+          { once: true },
+        );
+      }),
+  );
+  try {
+    const checks = Promise.allSettled(
+      [stalled, alsoStalled, healthy].map((source) =>
+        avatarAnimationFits(source, undefined, new AbortController().signal),
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    // Both slots wait on desktop, which may still be downloading.
+    expect(requested).not.toContain(healthy);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const [first, second, third] = await checks;
+    expect(first?.status).toBe("rejected");
+    expect(second?.status).toBe("rejected");
+    expect(third).toEqual({ status: "fulfilled", value: true });
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});

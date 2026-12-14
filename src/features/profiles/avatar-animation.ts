@@ -221,6 +221,10 @@ type SavedAnimationType = "image/gif" | "image/webp";
 // RIFF form header, VP8X chunk header and its 10-byte payload.
 const SAVED_ANIMATION_HEADER = 30;
 const CHECK_STALL_MS = 10_000;
+// Desktop answers a range only once Rust holds all of it: 3.5 MiB at about
+// 0.5 Mbit/s. A check waiting longer gives up its slot; the 1 MiB blocks Rust
+// already fetched stay cached, so the next attempt picks up from them.
+const NATIVE_ANSWER_MS = 60_000;
 
 function couldBeSavedAnimation(header: Uint8Array, type: SavedAnimationType) {
   if (imageType(header) !== type) return false;
@@ -318,12 +322,14 @@ async function readAnimationFits(
     clearTimeout(timer);
     timer = setTimeout(() => timeout.abort(), CHECK_STALL_MS);
   };
-  // Desktop's media scheme answers only once Rust holds the whole range, so a
-  // request there shows no progress until its response. Until then only the
-  // caller's signal ends the check, once no avatar still shows this source; a
-  // request that never answers holds its check slot until then.
+  // Desktop's media scheme shows no progress until its response, so a request
+  // there gets one longer deadline to answer instead of the stall timer.
   const native = isNativeMediaSource(source);
-  const requesting = () => (native ? clearTimeout(timer) : progress());
+  const requesting = () => {
+    if (!native) return progress();
+    clearTimeout(timer);
+    timer = setTimeout(() => timeout.abort(), NATIVE_ANSWER_MS);
+  };
   try {
     const readSignal = AbortSignal.any([signal, timeout.signal]);
     readSignal.throwIfAborted();
