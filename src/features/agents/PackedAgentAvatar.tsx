@@ -50,6 +50,35 @@ function watchCovering(check: () => void) {
   };
 }
 
+/** Whether an element has been on screen outside any covered pane, so an
+ * animation below the fold or under another pane isn't fetched yet. It stays
+ * true once seen. Without IntersectionObserver it counts as seen. */
+export function useSeenOnScreen<T extends Element>() {
+  const ref = useRef<T>(null);
+  const [seen, setSeen] = useState(
+    () => typeof IntersectionObserver === "undefined",
+  );
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (seen || !element) return;
+    let intersecting = false;
+    const update = () => {
+      if (intersecting && !element.closest("[data-covered]")) setSeen(true);
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      intersecting = !!entry?.isIntersecting;
+      update();
+    });
+    observer.observe(element);
+    const unwatch = watchCovering(update);
+    return () => {
+      observer.disconnect();
+      unwatch();
+    };
+  }, [seen]);
+  return [ref, seen] as const;
+}
+
 /** Animated avatar with a still fallback for reduced motion or playback failure. */
 export function PackedAgentAvatar({
   avatar,

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
-import { AgentPortrait } from "./AgentCard";
+import { AgentCard, AgentPortrait } from "./AgentCard";
 
 const relay = "https://relay.example.test";
 const poster = `${relay}/media/${"a".repeat(64)}.png`;
@@ -54,4 +54,25 @@ it("keeps the small still, and fetches no animation, elsewhere", async () => {
     ),
   );
   expect(decoded).not.toHaveBeenCalled();
+});
+
+it("waits to fetch a card's animation until the card is on screen", async () => {
+  const decoded = setup();
+  let show!: (visible: boolean) => void;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(report: (entries: { isIntersecting: boolean }[]) => void) {
+        show = (visible) => report([{ isIntersecting: visible }]);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  render(<AgentCard agent={agent} community={relay} />);
+  act(() => show(false));
+  await act(() => new Promise((settled) => setTimeout(settled, 20)));
+  expect(decoded).not.toHaveBeenCalled();
+  act(() => show(true));
+  await waitFor(() => expect(decoded).toHaveBeenCalled());
 });

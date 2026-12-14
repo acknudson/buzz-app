@@ -8,7 +8,10 @@ import {
 import { Avatar } from "../../shared/design-system/ui/Avatar";
 import { RobotIcon } from "../../shared/design-system/icons";
 import { agentAvatars } from "../../features/agents/avatar-packs";
-import { PackedAgentAvatar } from "../../features/agents/PackedAgentAvatar";
+import {
+  PackedAgentAvatar,
+  useSeenOnScreen,
+} from "../../features/agents/PackedAgentAvatar";
 import {
   useAvatarAnimation,
   useAvatarPreview,
@@ -130,7 +133,11 @@ export function AttentionSonar({
     community,
     "small",
   );
-  const animation = useAvatarAnimation(avatar ? undefined : picture, community);
+  const [portrait, seen] = useSeenOnScreen<HTMLSpanElement>();
+  const animation = useAvatarAnimation(
+    avatar || !seen ? undefined : picture,
+    community,
+  );
   return (
     <div
       className="attention-sonar"
@@ -184,7 +191,7 @@ export function AttentionSonar({
         ),
       )}
       <div className="attention-sonar-agent">
-        <span className="attention-sonar-portrait">
+        <span ref={portrait} className="attention-sonar-portrait">
           {avatar ? (
             <PackedAgentAvatar avatar={avatar} />
           ) : (

@@ -12,7 +12,7 @@ import {
 import { ProfileBackdrop } from "../../features/profiles/ProfileBackdrop";
 import { Avatar } from "../../shared/design-system/ui/Avatar";
 import styles from "./AgentCard.module.css";
-import { PackedAgentAvatar } from "./PackedAgentAvatar";
+import { PackedAgentAvatar, useSeenOnScreen } from "./PackedAgentAvatar";
 
 type Portrayed = Readonly<{ name: string; picture?: string | undefined }>;
 
@@ -107,6 +107,8 @@ export function AgentCard({
   children?: ReactNode;
   menu?: ReactNode;
 }) {
+  // The Agents grid isn't virtualized, so cards below the fold wait.
+  const [portrait, seen] = useSeenOnScreen<HTMLSpanElement>();
   return (
     <div {...props} className={`${styles.card} ${styles.agentCard}`}>
       <AgentCardBackdrop agent={agent} community={community} />
@@ -171,8 +173,8 @@ export function AgentCard({
         </span>
       )}
       {menu && <div className={styles.menu}>{menu}</div>}
-      <span className={styles.portrait} aria-hidden="true">
-        <AgentPortrait agent={agent} community={community} animated />
+      <span ref={portrait} className={styles.portrait} aria-hidden="true">
+        <AgentPortrait agent={agent} community={community} animated={seen} />
       </span>
       <span className={styles.identity}>
         <span className={`${styles.name} text-label`}>{agent.name}</span>
