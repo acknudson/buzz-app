@@ -419,6 +419,10 @@ export function createRunnerHandle(
   const settings = run ? host.settings?.() : undefined;
   const workspaces = run ? host.workspaces?.(agent) : undefined;
   const creations = new Map<string, (event: RelayEvent) => void>();
+  const isRoutedSubthread = (channelId: string, root: string) => {
+    lifetime.throwIfAborted();
+    return host.isRoutedSubthread?.(agent, channelId, root) ?? false;
+  };
   const handle = guarded(
     {
       protection: protection && {
@@ -586,10 +590,9 @@ export function createRunnerHandle(
           lifetime.throwIfAborted();
           return host.threadsApart?.(agent, channelId);
         },
-        isRoutedSubthread: (channelId: string, root: string) => {
-          lifetime.throwIfAborted();
-          return host.isRoutedSubthread?.(agent, channelId, root) ?? false;
-        },
+        isRoutedSubthread,
+        // Deprecated name, kept for plugins written against older hosts.
+        isTaskThread: isRoutedSubthread,
         // The control outlives this call, so each of its calls checks the
         // run's lifetime, and set again once it has read the agents.
         bestie: () => {

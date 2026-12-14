@@ -569,6 +569,8 @@ export type AgentHandle = Readonly<{
   threadsApart?(channel: string): boolean | undefined;
   /** Whether `root` in `channel` is a saved routed-subthread anchor for this agent. */
   isRoutedSubthread?(channel: string, root: string): boolean;
+  /** @deprecated Use `isRoutedSubthread`; kept for plugins written against older hosts. */
+  isTaskThread?(channel: string, root: string): boolean;
   /** Rechecks an operation lifetime after channel startup, before signing. */
   publish(
     event: AgentEventTemplate,
