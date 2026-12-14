@@ -336,6 +336,7 @@ import type {
   GatewayHarnessSource,
   HandoffSource,
   HostedAgentType,
+  HostedAttentionRead,
   HostedInstructions,
   Models,
   ModelSettings,
@@ -2000,6 +2001,15 @@ export class AgentsService extends Service implements Agents {
     )
       throw new Error(
         "A hosted agent type has provision, activate, profile and remove, and no run, models or timeoutMs",
+      );
+    const sessionChanged = remote?.attention?.subscribe?.bind(remote.attention);
+    if (sessionChanged)
+      // A new state object, so views asking `hostedAttention` ask again.
+      this.ctx.effect(() =>
+        sessionChanged(() => {
+          this.state = Object.freeze({ ...this.state });
+          this.notify();
+        }),
       );
     const voice = (type as unknown as AgentType).voice;
     const models = type.models;
@@ -5271,6 +5281,28 @@ export class AgentsService extends Service implements Agents {
         if ((await provider.get(call(signal))) !== base)
           throw new Error(HOSTED_INSTRUCTIONS_CHANGED);
         await provider.set({ ...call(signal), instructions });
+      },
+    };
+  }
+  hostedAttention(pubkey: AgentKey): HostedAttentionRead | undefined {
+    const agent = this.state.agents.find(
+      (entry) => entry.pubkey === pubkey && entry.place === "hosted",
+    );
+    const provider = this.types().find((entry) => entry.key === agent?.type)
+      ?.remote?.attention;
+    const session = provider?.session ? provider.session() : "";
+    if (!agent || !provider || session === undefined) return undefined;
+    return {
+      key: JSON.stringify([session, agent.key, agent.relay]),
+      read: async (signal) => {
+        const { agent, binding } = this.hosted(pubkey);
+        return provider.read({
+          pubkey,
+          community: agent.relay,
+          signal: signal
+            ? AbortSignal.any([signal, binding.controller.signal])
+            : binding.controller.signal,
+        });
       },
     };
   }

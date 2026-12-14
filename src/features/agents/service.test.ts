@@ -19344,6 +19344,62 @@ it("reads and replaces a hosted agent's instructions through its provider", asyn
   expect(service.hostedInstructions("f".repeat(64))).toBeUndefined();
 });
 
+it("reads a hosted agent's attention through its provider, for one session and community", async () => {
+  const { service, plugin } = await setup();
+  const { type, remote } = cloud();
+  let account: string | undefined = "account-a";
+  const changed = new Set<() => void>();
+  const read = vi.fn(
+    async (_: { pubkey: string; community: string; signal: AbortSignal }) => ({
+      shown: false as const,
+    }),
+  );
+  plugin.agents.register({
+    ...type,
+    remote: {
+      ...remote,
+      attention: {
+        read,
+        session: () => account,
+        subscribe: (listener) => {
+          changed.add(listener);
+          return () => void changed.delete(listener);
+        },
+      },
+    },
+  });
+  await service.create({ type: "example/cloud", name: "Sky" });
+  const first = service.hostedAttention(hostedKey);
+  await expect(first?.read()).resolves.toEqual({ shown: false });
+  expect(read).toHaveBeenCalledWith({
+    pubkey: hostedKey,
+    community: "wss://relay.example.test",
+    signal: expect.any(AbortSignal),
+  });
+  expect(service.hostedAttention(hostedKey)?.key).toBe(first?.key);
+  // Another account has another key, and the provider can say when.
+  account = "account-b";
+  expect(service.hostedAttention(hostedKey)?.key).not.toBe(first?.key);
+  const heard = vi.fn();
+  service.subscribe(heard);
+  for (const listener of changed) listener();
+  expect(heard).toHaveBeenCalled();
+  // Signed out, nothing is read.
+  account = undefined;
+  expect(service.hostedAttention(hostedKey)).toBeUndefined();
+  // A local agent, or one nobody has, has none.
+  await service.create({ type: "example/echo", name: "Echo" });
+  expect(service.hostedAttention(bot)).toBeUndefined();
+  expect(service.hostedAttention("f".repeat(64))).toBeUndefined();
+});
+
+it("offers no attention for a hosted agent whose provider has none", async () => {
+  const { service, plugin } = await setup();
+  plugin.agents.register(cloud().type);
+  await service.create({ type: "example/cloud", name: "Sky" });
+  expect(service.hostedAttention(hostedKey)).toBeUndefined();
+});
+
 it("offers no instructions for a hosted agent whose provider has none", async () => {
   const { service, plugin } = await setup();
   plugin.agents.register(cloud().type);
