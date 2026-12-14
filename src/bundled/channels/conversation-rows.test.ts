@@ -242,6 +242,31 @@ it("steps from an open thread or message plugin row even while its channel row i
   sidebar(["*alpha", "*d-thread-1", "d-thread-2", "beta"]);
   expect(step("next")).toBe("d-thread-2");
   expect(step("previous")).toBe("alpha");
+
+  // Exact message row open while its Solo chat (host Solo or Solo-region link)
+  // is also current elsewhere in the list: anchor on the exact message in both orders.
+  for (const soloAttr of [
+    'data-solo-channel-id="chat-a"',
+    'data-solo-destination-id="chat-a" data-sidebar-channel-id="chat-a"',
+  ]) {
+    document.body.innerHTML = `<nav aria-label="Subscribed channels">
+      <button type="button" data-sidebar-row-id="msg-a" aria-current="page"></button>
+      <button type="button" data-channel-id="b"></button>
+      <button type="button" ${soloAttr} aria-current="page"></button>
+      <button type="button" data-channel-id="c"></button>
+    </nav>`;
+    expect(step("next")).toBe("b");
+    expect(step("previous")).toBeUndefined();
+
+    document.body.innerHTML = `<nav aria-label="Subscribed channels">
+      <button type="button" ${soloAttr} aria-current="page"></button>
+      <button type="button" data-channel-id="b"></button>
+      <button type="button" data-sidebar-row-id="msg-a" aria-current="page"></button>
+      <button type="button" data-channel-id="c"></button>
+    </nav>`;
+    expect(step("next")).toBe("c");
+    expect(step("previous")).toBe("b");
+  }
 });
 
 it("steps unread from a plugin row's position and visits plugin rows only when marked needs-you", () => {

@@ -311,10 +311,20 @@ it("keeps conversation-level rows selected through in-conversation navigation", 
     ...conversation,
     messageId: "b".repeat(64),
   };
+  const inlineOne: OpenTarget = {
+    ...conversation,
+    inline: "e".repeat(64),
+  };
+  const inlineTwo: OpenTarget = {
+    ...conversation,
+    inline: "f".repeat(64),
+  };
   const rows: readonly SidebarSectionRow[] = [
     { id: "conversation", label: "Conversation" },
     { id: "other-community", label: "Other community" },
     { id: "other-viewer", label: "Other viewer" },
+    { id: "inline-one", label: "Inline thread 1" },
+    { id: "inline-two", label: "Inline thread 2" },
     { id: "message", label: "Exact message" },
     { id: "other-channel", label: "Other conversation" },
   ];
@@ -330,6 +340,8 @@ it("keeps conversation-level rows selected through in-conversation navigation", 
     conversation,
     "other-community": otherCommunity,
     "other-viewer": otherViewer,
+    "inline-one": inlineOne,
+    "inline-two": inlineTwo,
     message,
     "other-channel": { ...conversation, channelId: "beta" },
   };
@@ -521,13 +533,32 @@ it("keeps conversation-level rows selected through in-conversation navigation", 
     screen.getByRole("button", { name: "Other viewer" }),
   );
 
+  // Two inline thread destinations in one channel stay distinct for both
+  // selection and stepping.
+  navigate(inlineOne);
+  rerender(renderStepping(inlineOne, true));
+  const inlineOneRow = screen.getByRole("button", { name: "Inline thread 1" });
+  const inlineTwoRow = screen.getByRole("button", { name: "Inline thread 2" });
+  expect(conversationRow()).toHaveAttribute("aria-current", "page");
+  expect(inlineOneRow).toHaveAttribute("aria-current", "page");
+  expect(inlineTwoRow).not.toHaveAttribute("aria-current");
+  expect(adjacentConversation("next", false)).toBe(inlineTwoRow);
+  expect(adjacentConversation("previous", false)).toBe(
+    screen.getByRole("button", { name: "Other viewer" }),
+  );
+
+  navigate(inlineTwo);
+  rerender(renderStepping(inlineTwo, true));
+  expect(inlineOneRow).not.toHaveAttribute("aria-current");
+  expect(inlineTwoRow).toHaveAttribute("aria-current", "page");
+  expect(adjacentConversation("previous", false)).toBe(inlineOneRow);
+  expect(adjacentConversation("next", false)).toBe(exactMessageRow());
+
   // With Exact message open inside Conversation's channel, stepping is anchored
   // at Exact message rather than spanning from Conversation.
   navigate(message);
   rerender(renderStepping(message, true));
-  expect(adjacentConversation("previous", false)).toBe(
-    screen.getByRole("button", { name: "Other viewer" }),
-  );
+  expect(adjacentConversation("previous", false)).toBe(inlineTwoRow);
   expect(adjacentConversation("next", false)).toBe(
     screen.getByRole("button", { name: "Other conversation" }),
   );

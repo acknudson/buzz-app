@@ -22,6 +22,7 @@ const rowId = (row: HTMLElement) =>
  * or plugin view inside their channel is open. */
 const isWholeChannelRow = (row: HTMLElement) =>
   row.hasAttribute("data-channel-id") ||
+  row.hasAttribute("data-solo-channel-id") ||
   row.hasAttribute("data-sidebar-channel-id");
 
 /** What a card makes inert past its edge (SidebarCardResize). */

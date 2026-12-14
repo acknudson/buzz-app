@@ -306,7 +306,12 @@ function ConversationLink(props: SoloConversationLinkProps) {
   if (!state) return null;
   return (
     <NavigationItem
-      {...(primary ? { "data-solo-destination-id": state.channel.id } : {})}
+      {...(primary
+        ? {
+            "data-solo-destination-id": state.channel.id,
+            "data-sidebar-channel-id": state.channel.id,
+          }
+        : {})}
       aria-label={props["aria-label"]}
       aria-describedby={props["aria-describedby"]}
       label={
@@ -483,6 +488,7 @@ export function RecoveryDestination({ channelId }: { channelId: string }) {
     <div data-solo-destination-root={channelId} {...focusProps}>
       <NavigationItem
         data-solo-destination-id={channelId}
+        data-sidebar-channel-id={channelId}
         label={channel.name}
         selected={context.current === channelId}
         trailing={

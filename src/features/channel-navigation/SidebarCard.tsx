@@ -30,24 +30,20 @@ import {
 } from "./ChannelSidebarDnd";
 import { sidebarTarget } from "./routes";
 
+function isWholeChannelDestination(
+  destination: OpenTarget,
+): destination is Extract<OpenTarget, { kind: "conversation" }> {
+  return (
+    destination.kind === "conversation" &&
+    targetKey(destination) === targetKey(sidebarTarget(destination))
+  );
+}
+
 function isSelectedDestination(destination: OpenTarget, target: OpenTarget) {
   const selectedKey = targetKey(target);
   if (targetKey(destination) === selectedKey) return true;
-  if (
-    destination.kind === "conversation" &&
-    target.kind === "conversation" &&
-    destination.messageId === undefined &&
-    destination.panel === undefined
-  ) {
-    const conversationKey = (conversation: typeof destination) =>
-      targetKey({
-        version: 1,
-        kind: "conversation",
-        scope: conversation.scope,
-        channelId: conversation.channelId,
-      });
-    return conversationKey(destination) === conversationKey(target);
-  }
+  if (isWholeChannelDestination(destination) && target.kind === "conversation")
+    return targetKey(destination) === targetKey(sidebarTarget(target));
   if (
     destination.kind !== "page" ||
     target.kind !== "page" ||
@@ -343,10 +339,7 @@ function SidebarCardRow({
   if (!card) throw new Error("A sidebar card row renders inside its card");
   const selected = isSelectedDestination(destination, card.current);
   const conversation = destination.kind === "conversation";
-  const wholeChannel =
-    conversation &&
-    destination.messageId === undefined &&
-    destination.panel === undefined;
+  const wholeChannel = isWholeChannelDestination(destination);
   const inSidebarScope =
     conversation &&
     card.scope !== undefined &&
