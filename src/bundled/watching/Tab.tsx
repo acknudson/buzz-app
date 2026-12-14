@@ -13,7 +13,6 @@ import { PreferenceRow } from "../../shared/design-system/ui/PreferenceRow";
 import { AttentionStatus, StaticStatus } from "./AttentionStatus";
 import {
   createHostedAttention,
-  isFinalFailure,
   useHostedRead,
   type HostedAttentionStore,
 } from "./hosted";
@@ -471,7 +470,7 @@ function createAttentionComponents({
         returnFocus.current?.focus();
       }
     });
-    const retry = failure && !isFinalFailure(read?.error) && (
+    const retry = failure && (
       <Button
         {...button}
         ref={retryButton}

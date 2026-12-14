@@ -642,19 +642,6 @@ it("reads an agent's attention by its community host, and shows none when Builde
     ).resolves.toEqual({ shown: false });
   }
 });
-it("fails an attention read the native response cap refused at once, without retrying", async () => {
-  const h = await fixture();
-  vi.mocked(h.host.request).mockRejectedValue(
-    new Error("Host response is too large"),
-  );
-  await expect(
-    h.client.attention(remoteAgent, turn.community, h.signal),
-  ).rejects.toMatchObject({
-    message: "This agent's attention is too large to show here.",
-    retryable: false,
-  });
-  expect(h.host.request).toHaveBeenCalledTimes(1);
-});
 it.each([
   [1, true],
   ["CANCEL_AGENT_TURN_STATUS_CANCELLING", true],

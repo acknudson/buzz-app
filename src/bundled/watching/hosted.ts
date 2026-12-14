@@ -11,9 +11,6 @@ export type HostedRead = Readonly<{
   loading: boolean;
 }>;
 type Entry = HostedRead & { at: number; controller?: AbortController };
-/** A failure that reading again cannot clear, as its provider marked it. */
-export const isFinalFailure = (error: unknown) =>
-  (error as { retryable?: unknown } | null)?.retryable === false;
 /** The membership of the hosted agent a read is for. */
 type Member = Readonly<{ key: string }>;
 
@@ -123,14 +120,7 @@ export function createHostedAttention(agents: Context["agents"]) {
   return {
     subscribe,
     /** Whether its provider showed attention for the hosted agent. */
-    shown(agent: Member) {
-      const read = current(agent);
-      // A final failure shows its message, since no later read will.
-      return (
-        read?.result?.shown === true ||
-        (!read?.result && isFinalFailure(read?.error))
-      );
-    },
+    shown: (agent: Member) => current(agent)?.result?.shown === true,
     /** Reads it again now, as Retry does; what it showed stays until then. */
     reload(agent: Member) {
       const source = sourceOf(agent);

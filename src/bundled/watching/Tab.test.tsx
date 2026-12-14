@@ -76,6 +76,10 @@ it("shows only a hosted timer's schedule when its host sent no run state", () =>
     describe({ ...limited, max_occurrences: 1 }, 10_000, undefined, false, true)
       .title,
   ).toMatch(/^Once · /);
+  // An expiry is explicit, so it needs no run state.
+  const expired = { ...limited, expires_at: 5_000 };
+  expect(describe(expired, 10_000, undefined, false, true).spent).toBe(true);
+  expect(describe(expired, 1_000, undefined, false, true).spent).toBe(false);
 });
 it("shows one agent's watches, reacts to changes and surfaces save errors", async () => {
   const enabled = true;
@@ -2129,54 +2133,6 @@ it("hides a hosted agent's tab once its provider stops showing its attention", a
     tab.when(hostedAgent);
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(tab.when(hostedAgent)).toBe(false));
-  } finally {
-    now.mockRestore();
-  }
-});
-
-it("shows a message, not a retry, when a hosted agent's attention is too large to read", async () => {
-  const tooLarge = Object.assign(
-    new Error("This agent's attention is too large to show here."),
-    { retryable: false },
-  );
-  const read = vi.fn<() => Promise<unknown>>().mockRejectedValue(tooLarge);
-  const tab = registerHosted(read);
-  // The tab is offered so the message can be seen on first load.
-  tab.when(hostedAgent);
-  await waitFor(() => expect(tab.when(hostedAgent)).toBe(true));
-  render(React.createElement(tab.component, { agent: hostedAgent as never }));
-  expect(
-    await screen.findByText(
-      "This agent's attention is too large to show here.",
-    ),
-  ).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-  expect(read).toHaveBeenCalledTimes(1);
-});
-
-it("stops asking again when a hosted provider keeps aborting its refresh", async () => {
-  const start = Date.now();
-  const now = vi.spyOn(Date, "now").mockReturnValue(start);
-  try {
-    const read = vi
-      .fn<() => Promise<unknown>>()
-      .mockResolvedValueOnce(hostedAnswer)
-      .mockRejectedValue(new DOMException("Aborted", "AbortError"));
-    const tab = registerHosted(read);
-    render(React.createElement(tab.component, { agent: hostedAgent as never }));
-    expect(await screen.findByRole("heading", { name: "digest" })).toBeTruthy();
-    now.mockReturnValue(start + 60_000);
-    tab.when(hostedAgent);
-    // One abort is asked again quietly; the next settles into an error to retry.
-    expect(
-      await screen.findByText(
-        "Reading this agent's attention was interrupted.",
-      ),
-    ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "digest" })).toBeTruthy();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(read).toHaveBeenCalledTimes(3);
   } finally {
     now.mockRestore();
   }

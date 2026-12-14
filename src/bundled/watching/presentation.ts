@@ -51,7 +51,8 @@ export function describe(
     // run, an edit or a rearm, only it knows when the timer runs next.
     const state =
       runUnknown && !saved ? undefined : timerState(watch, saved, now);
-    const spent = state ? timerSpent(watch, state, now) : false;
+    const expired = watch.expires_at !== null && now >= watch.expires_at;
+    const spent = state ? timerSpent(watch, state, now) : expired;
     const interval = watch.schedule
       ? undefined
       : watch.interval_secs % 3600 === 0

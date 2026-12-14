@@ -142,9 +142,6 @@ const nativeOwner: OwnerIdentity = {
 
 class BuilderlabUnavailable extends Error {}
 
-const RESPONSE_TOO_LARGE = "Host response is too large";
-const TOO_LARGE = "This agent's attention is too large to show here.";
-
 export function isRetryableAgentRead(error: unknown): boolean {
   return (
     error instanceof BuilderlabUnavailable ||
@@ -217,11 +214,8 @@ export function createAgentClient(
         },
         body: JSON.stringify(body),
       });
-    } catch (error) {
+    } catch {
       check(credential, signal);
-      // Native refuses a body over its response cap; asking again returns the same one.
-      if (error instanceof Error && error.message === RESPONSE_TOO_LARGE)
-        throw Object.assign(new Error(TOO_LARGE), { retryable: false });
       throw new BuilderlabUnavailable("Could not reach Builderlab. Try again.");
     }
     check(credential, signal);

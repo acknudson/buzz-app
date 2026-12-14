@@ -521,7 +521,7 @@ it("refuses instructions the provider cannot take, and an agent it does not list
 
 it("offers no attention session once the account loses remote agents in the same sign-in", async () => {
   const h = await fixture();
-  expect(h.remote.attention?.session()).toBeDefined();
+  expect(h.remote.attention?.session?.()).toBeDefined();
   h.account.canUseRemoteAgents = false;
-  expect(h.remote.attention?.session()).toBeUndefined();
+  expect(h.remote.attention?.session?.()).toBeUndefined();
 });
