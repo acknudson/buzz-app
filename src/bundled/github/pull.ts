@@ -212,6 +212,8 @@ function classifyChangedFile(path: string): ChangeBreakdownEntry["label"] {
 
 function summarizeFileChanges(
   files: PullFilesData | null | undefined,
+  expectedAdditions: number,
+  expectedDeletions: number,
 ): ChangeBreakdownEntry[] | undefined {
   if (!files || files.pageInfo?.hasNextPage) return undefined;
   const totals: Record<
@@ -222,12 +224,23 @@ function summarizeFileChanges(
     tests: { additions: 0, deletions: 0 },
     docs: { additions: 0, deletions: 0 },
   };
+  let totalAdditions = 0;
+  let totalDeletions = 0;
   for (const node of files.nodes ?? []) {
-    if (!node?.path) continue;
+    if (!node?.path) return undefined;
+    const additions = node.additions ?? 0;
+    const deletions = node.deletions ?? 0;
     const bucket = totals[classifyChangedFile(node.path)];
-    bucket.additions += node.additions ?? 0;
-    bucket.deletions += node.deletions ?? 0;
+    bucket.additions += additions;
+    bucket.deletions += deletions;
+    totalAdditions += additions;
+    totalDeletions += deletions;
   }
+  if (
+    totalAdditions !== expectedAdditions ||
+    totalDeletions !== expectedDeletions
+  )
+    return undefined;
   const entries = (["code", "tests", "docs"] as const)
     .map((label) => ({ label, ...totals[label] }))
     .filter((entry) => entry.additions > 0 || entry.deletions > 0);
@@ -283,7 +296,11 @@ export function parsePull(
   if (pull.changedFiles !== undefined)
     facts.push(["Files changed", pull.changedFiles]);
   if (pull.additions !== undefined && pull.deletions !== undefined) {
-    const breakdown = summarizeFileChanges(pull.files);
+    const breakdown = summarizeFileChanges(
+      pull.files,
+      pull.additions,
+      pull.deletions,
+    );
     facts.push([
       "Changes",
       {
