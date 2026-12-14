@@ -19,6 +19,7 @@ import type {
 } from "./sidebar-sections-service";
 import { SidebarCard } from "./SidebarCard";
 import { adjacentConversation } from "../../bundled/channels/conversation-rows";
+import { relayPartition } from "../relay/partition";
 import { sidebarRowsCard } from "./SidebarRowsCard";
 import { ChannelSidebarDnd } from "./ChannelSidebarDnd";
 
@@ -312,18 +313,25 @@ it("keeps conversation-level rows selected through in-conversation navigation", 
   };
   const rows: readonly SidebarSectionRow[] = [
     { id: "conversation", label: "Conversation" },
+    { id: "other-community", label: "Other community" },
+    { id: "other-viewer", label: "Other viewer" },
     { id: "message", label: "Exact message" },
     { id: "other-channel", label: "Other conversation" },
-    { id: "other-community", label: "Other community" },
   ];
+  const otherCommunity: OpenTarget = {
+    ...conversation,
+    scope: { ...scope, communityOrigin: "https://other.example" },
+  };
+  const otherViewer: OpenTarget = {
+    ...conversation,
+    scope: { ...scope, viewer: "d".repeat(64) },
+  };
   const destinations: Record<string, OpenTarget> = {
     conversation,
+    "other-community": otherCommunity,
+    "other-viewer": otherViewer,
     message,
     "other-channel": { ...conversation, channelId: "beta" },
-    "other-community": {
-      ...conversation,
-      scope: { ...scope, communityOrigin: "https://other.example" },
-    },
   };
   const entry: RegisteredSidebarCard = {
     ...makeEntry(
@@ -430,28 +438,37 @@ it("keeps conversation-level rows selected through in-conversation navigation", 
 
   // Conversation rows in a plugin card take part in sidebar stepping in order,
   // while non-conversation page links in a card stay out of it.
-  const pageEntry: RegisteredSidebarCard = {
-    ...makeEntry(
-      "pages",
-      {
-        snapshot: () => [{ id: "overview", label: "Overview page" }],
-        subscribe: () => () => {},
-      },
-      () => ({
-        version: 1,
-        kind: "page",
-        pluginId: "example.overview",
-        pageId: "main",
-      }),
-    ),
-  };
+  const pageRows: readonly SidebarSectionRow[] = [
+    { id: "overview", label: "Overview page" },
+  ];
+  const pageEntry: RegisteredSidebarCard = makeEntry(
+    "pages",
+    {
+      snapshot: () => pageRows,
+      subscribe: () => () => {},
+    },
+    () => ({
+      version: 1,
+      kind: "page",
+      pluginId: "example.overview",
+      pageId: "main",
+    }),
+  );
+  const sidebarScope = relayPartition(scope.communityOrigin, scope.viewer);
+  const allEntries = [entry, pageEntry];
   const bothRegistry: SidebarSections = {
     ...registry,
-    snapshot: () => [entry, pageEntry],
+    snapshot: () => allEntries,
   };
-  navigate(message);
-  rerender(
+  const renderStepping = (target: OpenTarget, hostAlphaCurrent = false) => (
     <nav aria-label="Subscribed channels">
+      <button
+        type="button"
+        data-channel-id="alpha"
+        aria-current={hostAlphaCurrent ? "page" : undefined}
+      >
+        Host alpha
+      </button>
       <ChannelSidebarDnd
         writable={false}
         onMove={() => {}}
@@ -460,9 +477,10 @@ it("keeps conversation-level rows selected through in-conversation navigation", 
       >
         <SidebarCard
           entry={entry}
+          scope={sidebarScope}
           registry={bothRegistry}
           navigator={navigator}
-          target={message}
+          target={target}
           open
           onToggle={() => {}}
           groupIndex={0}
@@ -471,9 +489,10 @@ it("keeps conversation-level rows selected through in-conversation navigation", 
         />
         <SidebarCard
           entry={pageEntry}
+          scope={sidebarScope}
           registry={bothRegistry}
           navigator={navigator}
-          target={message}
+          target={target}
           open
           onToggle={() => {}}
           groupIndex={1}
@@ -484,57 +503,40 @@ it("keeps conversation-level rows selected through in-conversation navigation", 
       <button type="button" data-channel-id="host-after">
         Host after
       </button>
-    </nav>,
+    </nav>
   );
-  // With Exact message open inside Conversation's channel, Next moves to the
-  // next card conversation row and Previous returns to Conversation.
+  // Same-scope whole-channel rows deduplicate with host rows for that channel,
+  // while same-named channel IDs in another community or viewer scope stay
+  // distinct stepping stops.
+  navigate(conversation);
+  rerender(renderStepping(conversation, true));
+  expect(adjacentConversation("next", false)).toBe(
+    screen.getByRole("button", { name: "Other community" }),
+  );
+
+  navigate(otherCommunity);
+  rerender(renderStepping(otherCommunity));
+  expect(adjacentConversation("previous", false)).toBe(conversationRow());
+  expect(adjacentConversation("next", false)).toBe(
+    screen.getByRole("button", { name: "Other viewer" }),
+  );
+
+  // With Exact message open inside Conversation's channel, stepping is anchored
+  // at Exact message rather than spanning from Conversation.
+  navigate(message);
+  rerender(renderStepping(message, true));
+  expect(adjacentConversation("previous", false)).toBe(
+    screen.getByRole("button", { name: "Other viewer" }),
+  );
   expect(adjacentConversation("next", false)).toBe(
     screen.getByRole("button", { name: "Other conversation" }),
   );
-  expect(adjacentConversation("previous", false)).toBe(conversationRow());
+
   // From the last conversation row in the card, Next skips the page-only card
   // and lands on the host channel row below.
-  const otherCommunity = {
-    ...conversation,
-    scope: { ...scope, communityOrigin: "https://other.example" },
-  };
-  navigate(otherCommunity);
-  rerender(
-    <nav aria-label="Subscribed channels">
-      <ChannelSidebarDnd
-        writable={false}
-        onMove={() => {}}
-        onReorder={() => {}}
-        overlay={() => null}
-      >
-        <SidebarCard
-          entry={entry}
-          registry={bothRegistry}
-          navigator={navigator}
-          target={otherCommunity}
-          open
-          onToggle={() => {}}
-          groupIndex={0}
-          reorderable={false}
-          move={{}}
-        />
-        <SidebarCard
-          entry={pageEntry}
-          registry={bothRegistry}
-          navigator={navigator}
-          target={otherCommunity}
-          open
-          onToggle={() => {}}
-          groupIndex={1}
-          reorderable={false}
-          move={{}}
-        />
-      </ChannelSidebarDnd>
-      <button type="button" data-channel-id="host-after">
-        Host after
-      </button>
-    </nav>,
-  );
+  const beta = { ...conversation, channelId: "beta" };
+  navigate(beta);
+  rerender(renderStepping(beta));
   expect(adjacentConversation("next", false)).toBe(
     screen.getByRole("button", { name: "Host after" }),
   );

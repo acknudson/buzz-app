@@ -18,6 +18,7 @@ import styles from "../../bundled/channels/Channels.module.css";
 import { SidebarCardFrame } from "../../bundled/channels/SidebarCardFrame";
 import type { Navigation } from "../navigation/controller";
 import { targetKey, type OpenTarget } from "../navigation/targets";
+import { relayPartition } from "../relay/partition";
 import type {
   RegisteredSidebarCard,
   SidebarCardRowProps,
@@ -66,6 +67,7 @@ type Move = { up?: () => void; down?: () => void } | undefined;
 export function SidebarCard({
   entry,
   registry,
+  scope,
   navigator,
   target,
   open,
@@ -77,6 +79,8 @@ export function SidebarCard({
 }: {
   entry: RegisteredSidebarCard;
   registry: Pick<SidebarSections, "snapshot">;
+  /** The sidebar's community and viewer partition, for matching host rows. */
+  scope?: string | undefined;
   navigator: Navigation;
   target: OpenTarget;
   open: boolean;
@@ -137,6 +141,7 @@ export function SidebarCard({
         <CardContents
           entry={card}
           active={active}
+          scope={scope}
           navigator={navigator}
           target={target}
           place={place}
@@ -150,6 +155,7 @@ export function SidebarCard({
 
 type CardState = {
   current: OpenTarget;
+  scope: string | undefined;
   open: (destination: OpenTarget) => void;
   rowCommitted: () => void;
 };
@@ -158,6 +164,7 @@ const Card = createContext<CardState | undefined>(undefined);
 function CardContents({
   entry,
   active,
+  scope,
   navigator,
   target,
   place,
@@ -166,6 +173,7 @@ function CardContents({
 }: {
   entry: RegisteredSidebarCard;
   active: () => boolean;
+  scope: string | undefined;
   navigator: Navigation;
   target: OpenTarget;
   place: CardPlace;
@@ -215,9 +223,19 @@ function CardContents({
       onRowsCommitted();
     });
   }, [onRowsCommitted]);
+  const sidebarScope =
+    scope ??
+    ("scope" in target && target.scope
+      ? relayPartition(target.scope.communityOrigin, target.scope.viewer)
+      : undefined);
   const state = useMemo(
-    () => ({ current, open: openDestination, rowCommitted }),
-    [current, openDestination, rowCommitted],
+    () => ({
+      current,
+      scope: sidebarScope,
+      open: openDestination,
+      rowCommitted,
+    }),
+    [current, sidebarScope, openDestination, rowCommitted],
   );
   const notice = actionError && (
     <p className={styles.contributionFeedback} role="alert">
@@ -329,8 +347,15 @@ function SidebarCardRow({
     conversation &&
     destination.messageId === undefined &&
     destination.panel === undefined;
+  const inSidebarScope =
+    conversation &&
+    card.scope !== undefined &&
+    relayPartition(
+      destination.scope.communityOrigin,
+      destination.scope.viewer,
+    ) === card.scope;
   const rowId = conversation
-    ? wholeChannel
+    ? wholeChannel && inSidebarScope
       ? destination.channelId
       : targetKey(destination)
     : undefined;
@@ -356,9 +381,7 @@ function SidebarCardRow({
     <div ref={item} className={styles.contributionNavigationItem}>
       <SpringLoadedNavigationItem
         data-sidebar-row-id={rowId}
-        data-sidebar-channel-id={
-          wholeChannel ? destination.channelId : undefined
-        }
+        data-sidebar-channel-id={wholeChannel ? rowId : undefined}
         label={label}
         icon={icon}
         trailing={
