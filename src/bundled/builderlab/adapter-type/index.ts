@@ -242,10 +242,12 @@ export function builderlabType(
           pinned(signal, async (signal) =>
             client.attention(await resolve(pubkey, signal), community, signal),
           ),
-        // One sign-in of one account on one server; none when signed out.
+        // One sign-in of one account on one server; none when signed out or
+        // while the account cannot use remote agents.
         session: () => {
           try {
             const { account, revision } = session.credential();
+            if (!account.canUseRemoteAgents) return undefined;
             return JSON.stringify([
               sessionTarget(session),
               account.subject,

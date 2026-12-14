@@ -43,12 +43,15 @@ export function describe(
   saved?: TimerState,
   /** Its Interest is paused, so the runner skips it. */
   paused = false,
+  /** Its runner is elsewhere and sent no state, so none is inferred. */
+  runUnknown = false,
 ) {
   if (watch.type === "timer") {
     // The runner's saved state while it describes this schedule: after a late
     // run, an edit or a rearm, only it knows when the timer runs next.
-    const state = timerState(watch, saved, now);
-    const spent = timerSpent(watch, state, now);
+    const state =
+      runUnknown && !saved ? undefined : timerState(watch, saved, now);
+    const spent = state ? timerSpent(watch, state, now) : false;
     const interval = watch.schedule
       ? undefined
       : watch.interval_secs % 3600 === 0
@@ -65,20 +68,22 @@ export function describe(
         ? undefined
         : formatItemTimestamp(at, { withTime: true, nowSeconds: now });
     // A run due at or after the deadline never starts; nor does a paused one.
-    const fires = watch.expires_at === null || state.nextDue < watch.expires_at;
+    const fires =
+      !state || watch.expires_at === null || state.nextDue < watch.expires_at;
     const runnable = watch.enabled && !paused && !spent && fires;
     // The runner keeps a missed run's deadline while its Interest is busy or
     // its channel is not joined, so a past deadline reads as overdue.
-    const nextAt = when(state.nextDue);
-    const overdue = runnable && state.nextDue <= now;
+    const nextAt = state && when(state.nextDue);
+    const overdue = runnable && !!state && state.nextDue <= now;
     const next = nextAt && (overdue ? `overdue since ${nextAt}` : nextAt);
     // A one-shot shows the runner's deadline until it runs, since an interval
     // edit keeps that deadline, then its configured time as a record.
-    const once = spent
-      ? when(nextOccurrence(watch, watch.armed_at))
-      : fires
-        ? next
-        : "expires before it runs";
+    const once =
+      spent || !state
+        ? when(nextOccurrence(watch, watch.armed_at))
+        : fires
+          ? next
+          : "expires before it runs";
     const schedule =
       watch.max_occurrences === 1
         ? `Once · ${once ?? "date out of range"}`

@@ -13,6 +13,7 @@ import { PreferenceRow } from "../../shared/design-system/ui/PreferenceRow";
 import { AttentionStatus, StaticStatus } from "./AttentionStatus";
 import {
   createHostedAttention,
+  isFinalFailure,
   useHostedRead,
   type HostedAttentionStore,
 } from "./hosted";
@@ -458,7 +459,7 @@ function createAttentionComponents({
         : read.error instanceof Error
           ? read.error.message
           : String(read.error);
-    const retry = failure && !read?.loading && (
+    const retry = failure && !read?.loading && !isFinalFailure(read?.error) && (
       <Button {...button} type="button" onClick={() => hosted.reload(agent)}>
         Retry
       </Button>

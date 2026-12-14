@@ -107,7 +107,13 @@ export function createWatchComponents({
       watch.type === "source" && watch.provider === "attention/command";
     const timer = agent.timers[slug];
     const paused = interestPaused(agent.attention, watch.interest_id);
-    const description = describe(watch, Date.now() / 1000, timer, paused);
+    const description = describe(
+      watch,
+      Date.now() / 1000,
+      timer,
+      paused,
+      readOnly,
+    );
     // Timers have no name; a nameless watch is labelled by its Interest.
     const ownName = "name" in watch && watch.name;
     const label = heading(ownName || title(watch.interest_id ?? slug.slice(6)));

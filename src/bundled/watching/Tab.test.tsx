@@ -55,6 +55,28 @@ it("keeps listening channels distinct from destinations and respects rearmed tim
     ).spent,
   ).toBe(true);
 });
+it("shows only a hosted timer's schedule when its host sent no run state", () => {
+  const limited = {
+    type: "timer" as const,
+    interest_id: "once",
+    enabled: true,
+    prompt: "Check",
+    armed_at: 100,
+    interval_secs: 60,
+    max_occurrences: 2,
+    expires_at: null,
+  };
+  const known = describe(limited, 10_000, undefined, false, false);
+  const unknown = describe(limited, 10_000, undefined, false, true);
+  // A local timer with no saved state is worked out from the clock.
+  expect(known.spent).toBe(true);
+  expect(unknown.spent).toBe(false);
+  expect(unknown.title).toBe("Every 1m · 2 runs");
+  expect(
+    describe({ ...limited, max_occurrences: 1 }, 10_000, undefined, false, true)
+      .title,
+  ).toMatch(/^Once · /);
+});
 it("shows one agent's watches, reacts to changes and surfaces save errors", async () => {
   const enabled = true;
   const record = () => ({
@@ -2059,4 +2081,66 @@ it("keeps a hosted agent's Attention selected through a failed read and Retry", 
   } finally {
     now.mockRestore();
   }
+});
+
+function registerHosted(read: () => Promise<unknown>) {
+  const registerTab = vi.fn();
+  const snapshot = { status: "ready", running: [] };
+  const disconnected = { status: "disconnected", ...community };
+  apply({
+    effect: () => {},
+    agents: {
+      controlAttention: vi.fn(),
+      registerTab,
+      presentWatch: () => undefined,
+      snapshot: () => snapshot,
+      subscribe: () => () => {},
+      save: vi.fn(),
+      hostedAttention: () => ({ key: "k", read }),
+    },
+    relay: { snapshot: () => disconnected, subscribe: () => () => {} },
+    navigation: {},
+  } as never);
+  return registerTab.mock.calls[0]?.[0];
+}
+
+it("hides a hosted agent's tab once its provider stops showing its attention", async () => {
+  const start = Date.now();
+  const now = vi.spyOn(Date, "now").mockReturnValue(start);
+  try {
+    const read = vi
+      .fn<() => Promise<unknown>>()
+      .mockResolvedValueOnce(hostedAnswer)
+      .mockResolvedValue({ shown: false });
+    const tab = registerHosted(read);
+    render(React.createElement(tab.component, { agent: hostedAgent as never }));
+    expect(await screen.findByRole("heading", { name: "digest" })).toBeTruthy();
+    expect(tab.when(hostedAgent)).toBe(true);
+    now.mockReturnValue(start + 60_000);
+    tab.when(hostedAgent);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(tab.when(hostedAgent)).toBe(false));
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it("shows a message, not a retry, when a hosted agent's attention is too large to read", async () => {
+  const tooLarge = Object.assign(
+    new Error("This agent's attention is too large to show here."),
+    { retryable: false },
+  );
+  const read = vi.fn<() => Promise<unknown>>().mockRejectedValue(tooLarge);
+  const tab = registerHosted(read);
+  // The tab is offered so the message can be seen on first load.
+  tab.when(hostedAgent);
+  await waitFor(() => expect(tab.when(hostedAgent)).toBe(true));
+  render(React.createElement(tab.component, { agent: hostedAgent as never }));
+  expect(
+    await screen.findByText(
+      "This agent's attention is too large to show here.",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(read).toHaveBeenCalledTimes(1);
 });
