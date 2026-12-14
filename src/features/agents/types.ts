@@ -1417,16 +1417,12 @@ export type RemoteAgentType = Readonly<{
   ): Promise<void>;
 }>;
 /** A hosted agent's attention as its provider shows it to the owner:
- * `updateRequired` when this app is too old to show what it holds. Otherwise
  * its Interests and watches by slug, as an agent here holds them, and its
  * timers' run state by slug. */
-export type HostedAttention =
-  | Readonly<{ updateRequired: true }>
-  | Readonly<{
-      updateRequired?: false;
-      attention: Readonly<Record<string, AttentionObject>>;
-      timers: Readonly<Record<string, TimerState>>;
-    }>;
+export type HostedAttention = Readonly<{
+  attention: Readonly<Record<string, AttentionObject>>;
+  timers: Readonly<Record<string, TimerState>>;
+}>;
 /** A hosted agent's instructions, read and replaced through its provider. */
 export type HostedInstructions = Readonly<{
   get(signal?: AbortSignal): Promise<string>;

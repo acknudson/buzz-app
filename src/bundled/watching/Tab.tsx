@@ -455,7 +455,7 @@ function createAttentionComponents({
     // timers wake it.
     const shown = React.useMemo(
       () =>
-        result && !result.updateRequired
+        result
           ? {
               ...agent,
               attention: result.attention,
@@ -496,9 +496,7 @@ function createAttentionComponents({
       >
         {read.loading
           ? "Loading watches…"
-          : result
-            ? `Update Buzz to see ${agent.name}'s attention.`
-            : `${agent.name}'s attention isn't available.`}
+          : `${agent.name}'s attention isn't available.`}
       </p>
     );
   }

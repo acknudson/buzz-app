@@ -162,8 +162,8 @@ const LINK_ERRORS: Record<string, string> = {
 // of one sign-in; they share one binding attempt.
 const linking = new WeakMap<Credential, Promise<void>>();
 
-/** This app's version, which Builderlab reads to tell an app it has
- * outgrown to update; none outside the desktop app. */
+/** This app's version, which Builderlab records with an attention read; none
+ * outside the desktop app. */
 let appVersion: Promise<string | undefined> | undefined;
 const version = () =>
   (appVersion ??= isTauri()
@@ -679,9 +679,8 @@ export function createAgentClient(
           : "Agent deletion was not confirmed. Retry Delete.",
       );
     },
-    /** The agent's attention in its community, as Builderlab holds and
-     * runs it. Builderlab decides from this app's version whether it can
-     * show it, so an app it has outgrown asks to be updated. */
+    /** The agent's attention in its community, as Builderlab holds and runs
+     * it; the app's version is sent along. */
     async attention(
       agent: Pick<RemoteAgent, "id">,
       community: string,

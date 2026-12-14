@@ -731,8 +731,7 @@ mentions still work.
 A remote agent's Attention runs on its host. When the host offers it for your
 account, the same tab shows it, and only while you are signed in to the host.
 There you can see its Interests, watches and timers, but not change them: ask
-the agent instead. If the tab asks you to update Buzz, the host needs a newer
-app to show it.
+the agent instead.
 
 ## Saved
 

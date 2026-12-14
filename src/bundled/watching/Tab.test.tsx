@@ -1937,10 +1937,10 @@ suite("a hosted agent's attention", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
-  it("asks to update Buzz when its provider says so", async () => {
-    setup(async () => ({ updateRequired: true }));
+  it("says it isn't available when its provider no longer offers it", async () => {
+    setup(async () => undefined);
     expect(
-      await screen.findByText("Update Buzz to see Hal's attention."),
+      await screen.findByText("Hal's attention isn't available."),
     ).toBeTruthy();
   });
 
