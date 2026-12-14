@@ -13,9 +13,7 @@ const INVALID = "Builderlab returned invalid attention.";
 export function hostedAttention(
   result: Record<string, unknown>,
 ): HostedAttention {
-  if (result.shown !== true) return { shown: false };
-  if (result.update_required === true)
-    return { shown: true, updateRequired: true };
+  if (result.update_required === true) return { updateRequired: true };
   const rows = result.objects ?? [];
   if (!Array.isArray(rows)) throw new Error(INVALID);
   const attention: Record<string, AttentionObject> = {};
@@ -47,5 +45,5 @@ export function hostedAttention(
         used,
       };
   }
-  return { shown: true, attention, timers };
+  return { attention, timers };
 }

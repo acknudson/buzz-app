@@ -230,6 +230,7 @@ const capabilityFlags = (capabilities) => ({
     capabilities?.can_use_builderlab_decisions === true,
   can_use_hosted_transcription:
     capabilities?.can_use_hosted_transcription === true,
+  can_use_remote_attention: capabilities?.can_use_remote_attention === true,
 });
 
 export function createBuilderlab({

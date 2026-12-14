@@ -16,7 +16,6 @@ const timer = {
 it("reads Builderlab's attention, leaving out objects that fail their checks", () => {
   expect(
     hostedAttention({
-      shown: true,
       update_required: false,
       objects: [
         { slug: "interest/digest", value_json: JSON.stringify(interest) },
@@ -31,7 +30,6 @@ it("reads Builderlab's attention, leaving out objects that fail their checks", (
       ],
     }),
   ).toEqual({
-    shown: true,
     attention: {
       "interest/digest": {
         slug: "interest/digest",
@@ -50,13 +48,15 @@ it("reads Builderlab's attention, leaving out objects that fail their checks", (
   });
 });
 
-it("reads whether Builderlab shows attention, and asks to update", () => {
-  expect(hostedAttention({})).toEqual({ shown: false });
-  expect(hostedAttention({ shown: true, update_required: true })).toEqual({
-    shown: true,
+it("reads Builderlab's request to update, and refuses a malformed answer", () => {
+  expect(hostedAttention({ update_required: true })).toEqual({
     updateRequired: true,
   });
-  expect(() => hostedAttention({ shown: true, objects: {} })).toThrow(
+  expect(hostedAttention({ update_required: false })).toEqual({
+    attention: {},
+    timers: {},
+  });
+  expect(() => hostedAttention({ objects: {} })).toThrow(
     "Builderlab returned invalid attention.",
   );
 });

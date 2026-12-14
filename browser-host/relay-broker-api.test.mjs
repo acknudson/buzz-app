@@ -4698,6 +4698,7 @@ test("Builderlab HTTP accepts full agent instructions and isolates the fixed nat
         can_use_remote_agents: true,
         can_use_builderlab_decisions: false,
         can_use_hosted_transcription: false,
+        can_use_remote_attention: false,
       },
     });
     const reads = accountReads;

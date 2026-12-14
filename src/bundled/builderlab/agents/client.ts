@@ -679,8 +679,6 @@ export function createAgentClient(
           : "Agent deletion was not confirmed. Retry Delete.",
       );
     },
-    /** Stops the agent's turn in one conversation. False when nothing there
-     * was running. */
     /** The agent's attention in its community, as Builderlab holds and
      * runs it. Builderlab decides from this app's version whether it can
      * show it, so an app it has outgrown asks to be updated. */
@@ -702,6 +700,8 @@ export function createAgentClient(
       );
       return hostedAttention(result);
     },
+    /** Stops the agent's turn in one conversation. False when nothing there
+     * was running. */
     async cancelTurn(
       agent: Pick<RemoteAgent, "id">,
       place: Readonly<{

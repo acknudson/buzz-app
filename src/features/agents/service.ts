@@ -2014,6 +2014,15 @@ export class AgentsService extends Service implements Agents {
           this.ownModels.delete(key);
       });
     }
+    const offer = remote?.attention;
+    if (offer)
+      // A new state object, so views asking `hostedAttention` render again.
+      this.ctx.effect(() =>
+        offer.subscribe(() => {
+          this.state = Object.freeze({ ...this.state });
+          this.notify();
+        }),
+      );
     this.contributions.register(this.ctx, {
       ...type,
       ...(skillFolders && { skillFolders }),
@@ -5263,10 +5272,10 @@ export class AgentsService extends Service implements Agents {
     );
     const provider = this.types().find((entry) => entry.key === agent?.type)
       ?.remote?.attention;
-    if (!provider) return undefined;
+    if (!provider?.offered(pubkey)) return undefined;
     return (signal) => {
       const { agent, binding } = this.hosted(pubkey);
-      return provider({
+      return provider.read({
         pubkey,
         community: agent.relay,
         signal: signal

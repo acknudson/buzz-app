@@ -11,11 +11,7 @@ import { Button } from "../../shared/design-system/ui/Button";
 import { SettingsGroup } from "../../shared/design-system/ui/SettingsGroup";
 import { PreferenceRow } from "../../shared/design-system/ui/PreferenceRow";
 import { AttentionStatus, StaticStatus } from "./AttentionStatus";
-import {
-  createHostedAttention,
-  useHostedRead,
-  type HostedAttentionStore,
-} from "./hosted";
+import { useHostedRead } from "./hosted";
 import type { Context } from "../../plugins/author";
 import type { Agent } from "./model";
 import type { RelaySession } from "../../features/relay/session";
@@ -41,10 +37,7 @@ function createAttentionComponents({
   agents,
   relay,
   navigation,
-  hosted,
-}: Pick<Context, "agents" | "relay" | "navigation"> & {
-  hosted: HostedAttentionStore;
-}) {
+}: Pick<Context, "agents" | "relay" | "navigation">) {
   const { Subscription } = createWatchComponents({
     agents,
     navigation,
@@ -436,7 +429,7 @@ function createAttentionComponents({
       </div>
     );
   }
-  /** A hosted agent's attention, as its provider last showed it. */
+  /** A hosted agent's attention, as its provider shows it. */
   function HostedPanel({
     agent,
     channels,
@@ -450,10 +443,10 @@ function createAttentionComponents({
     session?: RelaySession | undefined;
     returnFocus: React.RefObject<HTMLElement | null>;
   }) {
-    const read = useHostedRead(hosted, agent.pubkey);
-    const result = read?.result;
+    const [read, reload] = useHostedRead(agents, agent.pubkey);
+    const result = read.result;
     const failure =
-      read?.error === undefined
+      read.error === undefined
         ? ""
         : read.error instanceof Error
           ? read.error.message
@@ -462,7 +455,7 @@ function createAttentionComponents({
     // timers wake it.
     const shown = React.useMemo(
       () =>
-        result?.shown && !result.updateRequired
+        result && !result.updateRequired
           ? {
               ...agent,
               attention: result.attention,
@@ -487,15 +480,11 @@ function createAttentionComponents({
           />
         </>
       );
-    if (failure && !read?.loading)
+    if (failure && !read.loading)
       return (
         <div className="attention-agent">
           {problem(failure)}
-          <Button
-            {...button}
-            type="button"
-            onClick={() => hosted.reload(agent.pubkey)}
-          >
+          <Button {...button} type="button" onClick={reload}>
             Retry
           </Button>
         </div>
@@ -503,13 +492,13 @@ function createAttentionComponents({
     return (
       <p
         className="text-body-sm text-secondary"
-        role={!result ? "status" : undefined}
+        role={read.loading ? "status" : undefined}
       >
-        {!result
+        {read.loading
           ? "Loading watches…"
-          : result.shown
+          : result
             ? `Update Buzz to see ${agent.name}'s attention.`
-            : `${agent.name}'s attention isn't shown here.`}
+            : `${agent.name}'s attention isn't available.`}
       </p>
     );
   }
@@ -624,12 +613,7 @@ function createAttentionComponents({
 }
 
 export function createTab(
-  context: Pick<Context, "agents" | "relay" | "navigation"> & {
-    hosted?: HostedAttentionStore;
-  },
+  context: Pick<Context, "agents" | "relay" | "navigation">,
 ) {
-  return createAttentionComponents({
-    ...context,
-    hosted: context.hosted ?? createHostedAttention(context.agents),
-  }).WatchingTab;
+  return createAttentionComponents(context).WatchingTab;
 }

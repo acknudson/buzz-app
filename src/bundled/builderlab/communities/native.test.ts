@@ -23,6 +23,7 @@ const credential = (revision: string): Credential =>
       canUseRemoteAgents: false,
       canUseBuilderlabDecisions: false,
       canUseHostedTranscription: false,
+      canUseRemoteAttention: false,
     }),
   });
 

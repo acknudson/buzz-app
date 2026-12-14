@@ -129,6 +129,7 @@ const credential: Credential = {
     canUseRemoteAgents: false,
     canUseBuilderlabDecisions: false,
     canUseHostedTranscription: false,
+    canUseRemoteAttention: false,
   },
 };
 const welcomeHeading = () => screen.getByRole("heading", { name: "Buzz" });

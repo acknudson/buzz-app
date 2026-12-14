@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe as suite, expect, it, vi } from "vitest";
 import { AgentSaveState } from "../../features/agents/AgentSaveButton";
 import type { Context } from "../../plugins/author";
 import { createTab, describe } from "./Tab";
@@ -1861,7 +1861,7 @@ it("confirms deleting an Interest whose only watch was skipped", () => {
   expect(screen.getByRole("alertdialog")).toBeTruthy();
   expect(save).not.toHaveBeenCalled();
 });
-it("shows a hosted agent's attention from its provider, without controls", async () => {
+suite("a hosted agent's attention", () => {
   const hostedAgent = {
     key: "membership-h",
     pubkey: "h",
@@ -1874,29 +1874,7 @@ it("shows a hosted agent's attention from its provider, without controls", async
     timers: {},
     attentionEnabled: false,
   };
-  let answer: unknown = { shown: true, updateRequired: true };
-  const snapshot = { status: "ready", running: [] };
-  const disconnected = { status: "disconnected", ...community };
-  const ctx = {
-    react: React,
-    agents: {
-      presentWatch: () => undefined,
-      snapshot: () => snapshot,
-      subscribe: () => () => {},
-      save: vi.fn(),
-      hostedAttention: () => () => Promise.resolve(answer),
-    },
-    relay: { snapshot: () => disconnected, subscribe: () => () => {} },
-  } as unknown as Context;
-  const Tab = createTab(ctx);
-  render(React.createElement(Tab, { agent: hostedAgent as never }));
-  expect(
-    await screen.findByText("Update Buzz to see Hal's attention."),
-  ).toBeTruthy();
-  cleanup();
-
-  answer = {
-    shown: true,
+  const shown = {
     timers: {},
     attention: {
       "interest/digest": {
@@ -1920,14 +1898,60 @@ it("shows a hosted agent's attention from its provider, without controls", async
       },
     },
   };
-  render(React.createElement(createTab(ctx), { agent: hostedAgent as never }));
-  const page = screen.getByRole("region", { name: "Attention" });
-  expect(
-    await within(page).findByRole("heading", { name: "digest" }),
-  ).toBeTruthy();
-  expect(within(page).getByText(/runs on its host/)).toBeTruthy();
-  expect(within(page).getAllByText("Active")).toHaveLength(2);
-  // Its provider runs it: nothing here pauses or deletes it.
-  expect(within(page).queryByRole("button", { name: /status for/ })).toBeNull();
-  expect(ctx.agents.save).not.toHaveBeenCalled();
+  function setup(hostedAttention: () => Promise<unknown>) {
+    const read = vi.fn(hostedAttention);
+    const snapshot = { status: "ready", running: [] };
+    const disconnected = { status: "disconnected", ...community };
+    const ctx = {
+      react: React,
+      agents: {
+        presentWatch: () => undefined,
+        snapshot: () => snapshot,
+        subscribe: () => () => {},
+        save: vi.fn(),
+        hostedAttention: () => read,
+      },
+      relay: { snapshot: () => disconnected, subscribe: () => () => {} },
+    } as unknown as Context;
+    render(
+      React.createElement(createTab(ctx), { agent: hostedAgent as never }),
+    );
+    return { ctx, read };
+  }
+
+  it("shows it from its provider, without controls", async () => {
+    const { ctx, read } = setup(async () => shown);
+    expect(screen.getByText("Loading watches…")).toBeTruthy();
+    const page = screen.getByRole("region", { name: "Attention" });
+    expect(
+      await within(page).findByRole("heading", { name: "digest" }),
+    ).toBeTruthy();
+    expect(within(page).getByText(/runs on its host/)).toBeTruthy();
+    expect(within(page).getAllByText("Active")).toHaveLength(2);
+    // Its provider runs it: nothing here pauses or deletes it.
+    expect(
+      within(page).queryByRole("button", { name: /status for/ }),
+    ).toBeNull();
+    expect(ctx.agents.save).not.toHaveBeenCalled();
+    // Read once when the tab opened, and not again on its own.
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks to update Buzz when its provider says so", async () => {
+    setup(async () => ({ updateRequired: true }));
+    expect(
+      await screen.findByText("Update Buzz to see Hal's attention."),
+    ).toBeTruthy();
+  });
+
+  it("reads it again on Retry after a failure", async () => {
+    const { read } = setup(async () => {
+      throw new Error("Builderlab is unavailable.");
+    });
+    expect(await screen.findByText("Builderlab is unavailable.")).toBeTruthy();
+    read.mockResolvedValue(shown);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("heading", { name: "digest" })).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
 });

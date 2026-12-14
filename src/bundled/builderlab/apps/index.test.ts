@@ -30,6 +30,7 @@ async function setup(
       canUseRemoteAgents,
       canUseBuilderlabDecisions: false,
       canUseHostedTranscription: false,
+      canUseRemoteAttention: false,
     },
   }));
   await session.signIn();
