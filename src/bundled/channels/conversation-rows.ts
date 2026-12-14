@@ -14,10 +14,10 @@ export function needsYou(row: Element) {
 const ROWS =
   "button[data-channel-id], button[data-solo-channel-id], button[data-solo-destination-id], button[data-sidebar-row-id]";
 const rowId = (row: HTMLElement) =>
+  row.dataset.sidebarRowId ??
   row.dataset.channelId ??
   row.dataset.soloChannelId ??
-  row.dataset.soloDestinationId ??
-  row.dataset.sidebarRowId;
+  row.dataset.soloDestinationId;
 /** Rows that stay `aria-current="page"` while a more specific thread, message
  * or plugin view inside their channel is open. */
 const isWholeChannelRow = (row: HTMLElement) =>

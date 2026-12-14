@@ -22,6 +22,7 @@ import {
   useState,
 } from "react";
 import { SoloRegions } from "../../bundled/channels/SoloRegions";
+import { adjacentConversation } from "../../bundled/channels/conversation-rows";
 import { SidebarSectionsService } from "./sidebar-sections-service";
 import { PrimarySidebar } from "../../app/shell/sidebar-section-testing";
 import {
@@ -2737,6 +2738,75 @@ it("keeps native rename and selection with a source-owned destination", async ()
     await screen.findByRole("textbox", { name: "Chat name" }),
   ).toBeInTheDocument();
 });
+
+it.each(["before", "after"] as const)(
+  "keeps a source-owned Solo destination distinct from a whole-chat row %s it when stepping",
+  async (order) => {
+    const h = fixture();
+    await h.register({
+      component: ({ ui }) => {
+        const messageLink = (
+          <ui.Conversation channelId="owned" selected onOpen={() => {}}>
+            {(c) => <c.Link label="Message in Owned" />}
+          </ui.Conversation>
+        );
+        const between = (
+          <ui.Conversation channelId="shared">
+            {(c) => <c.Link label="Between" />}
+          </ui.Conversation>
+        );
+        const wholeChat = (
+          <ui.Conversation channelId="owned">
+            {(c) => <c.Link label="Whole Owned" />}
+          </ui.Conversation>
+        );
+        return order === "after" ? (
+          <>
+            {messageLink}
+            {between}
+            {wholeChat}
+          </>
+        ) : (
+          <>
+            {wholeChat}
+            {between}
+            {messageLink}
+          </>
+        );
+      },
+    });
+    const openMessage = {
+      ...conversationTarget(h.scope, "owned"),
+      messageId: "b".repeat(64),
+    };
+    await h.navigate(openMessage);
+    mount(h, openMessage, (children) => (
+      <nav aria-label="Subscribed channels">
+        {children}
+        <button type="button" data-channel-id="after">
+          After
+        </button>
+      </nav>
+    ));
+
+    const sourceRow = screen.getByRole("button", { name: "Message in Owned" });
+    const betweenRow = screen.getByRole("button", { name: "Between" });
+    const wholeRow = screen.getByRole("button", { name: "Whole Owned" });
+    const trailing = screen.getByRole("button", { name: "After" });
+    expect(sourceRow).toHaveAttribute("aria-current", "page");
+    expect(wholeRow).toHaveAttribute("aria-current", "page");
+    // Focus recovery still identifies the row's channel via data-solo-destination-id.
+    expect(sourceRow).toHaveAttribute("data-solo-destination-id", "owned");
+
+    if (order === "after") {
+      expect(adjacentConversation("next", false)).toBe(betweenRow);
+      expect(adjacentConversation("previous", false)).toBeUndefined();
+    } else {
+      expect(adjacentConversation("previous", false)).toBe(betweenRow);
+      expect(adjacentConversation("next", false)).toBe(trailing);
+    }
+  },
+);
 
 it.each([
   { name: "joined stream", change: {}, visible: true, writable: true },

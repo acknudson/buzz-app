@@ -8,6 +8,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -71,6 +72,8 @@ export const RegionDestinationContext = createContext<
 
 type ConversationState = Readonly<{
   channel: ChannelSummary;
+  rowId?: string | undefined;
+  wholeChannel: boolean;
   selected: boolean;
   menu: ReactNode;
   open(): void;
@@ -88,6 +91,7 @@ const ConversationContext = createContext<ConversationState | undefined>(
 export function RegionConversation(props: SoloConversationProps) {
   const context = useContext(RegionDestinationContext);
   const handoff = useChannelNavigation();
+  const instanceId = useId();
   const root = useRef<HTMLDivElement>(null);
   const restoreRename = useRef(false);
   const afterClose = useRef<() => void>(undefined);
@@ -200,8 +204,12 @@ export function RegionConversation(props: SoloConversationProps) {
       )}
     </>
   );
+  const sourceOwned =
+    props.onOpen !== undefined || props.selected !== undefined;
   const state: ConversationState = {
     channel,
+    rowId: sourceOwned ? `solo-destination:${instanceId}` : undefined,
+    wholeChannel: !sourceOwned,
     selected: props.selected ?? current === channel.id,
     menu,
     open() {
@@ -309,7 +317,10 @@ function ConversationLink(props: SoloConversationLinkProps) {
       {...(primary
         ? {
             "data-solo-destination-id": state.channel.id,
-            "data-sidebar-channel-id": state.channel.id,
+            "data-sidebar-row-id": state.rowId,
+            "data-sidebar-channel-id": state.wholeChannel
+              ? state.channel.id
+              : undefined,
           }
         : {})}
       aria-label={props["aria-label"]}
