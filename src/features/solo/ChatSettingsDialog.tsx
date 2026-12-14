@@ -12,7 +12,7 @@ import styles from "./WorkspaceSettings.module.css";
 export function ChatSettingsDialog({
   title = "Edit chat",
   finalFocus,
-  height,
+  height = "content",
   close,
   busy = false,
   saveLabel = "Save changes",
