@@ -567,7 +567,8 @@ export type AgentHandle = Readonly<{
    * so a handoff from that conversation into a thread reaches another;
    * undefined while the channel is not known here yet. */
   threadsApart?(channel: string): boolean | undefined;
-  isTaskThread?(channel: string, root: string): boolean;
+  /** Whether `root` in `channel` is a saved routed-subthread anchor for this agent. */
+  isRoutedSubthread?(channel: string, root: string): boolean;
   /** Rechecks an operation lifetime after channel startup, before signing. */
   publish(
     event: AgentEventTemplate,
@@ -842,7 +843,7 @@ export type Delivery<Config = unknown> = Readonly<{
   /** What a plugin's placement hook answered for this mention, which
    * `place` already follows. For hosts and tests that send no `place`. */
   placement?: MentionPlacement;
-  /** Resolve an opt-in task subthread after authority and chat-scope checks. */
+  /** Resolve an opt-in routed subthread after authority and chat-scope checks. */
   routeConversation?(
     placement: Readonly<{
       source: AgentSessionSource;
@@ -962,7 +963,7 @@ export type SessionPlace = Readonly<{
   channelId: string;
   root?: string;
   community?: true;
-  /** Host-resolved invocation task, independent of the agent's default scope. */
+  /** Host-resolved routed subthread for this invocation, independent of the agent's default scope. */
   isolated?: true;
 }>;
 export type SessionState = "idle" | "active" | "compacting" | "unavailable";
