@@ -730,8 +730,8 @@ app quits.
 mentions still work.
 A remote agent's Attention runs on its host. When the host shows it to you, the
 same tab lists its Interests, watches and timers, but you can't change them:
-ask the agent instead. Buzz asks the host once per session, when you first open
-the agent, and **Retry** reads it again after an error.
+ask the agent instead. Buzz asks the host when you open the agent and again
+when you look after a minute, and **Retry** reads it again after an error.
 
 ## Saved
 

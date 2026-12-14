@@ -42,9 +42,36 @@ it("adds Attention to agents here, and to hosted agents whose provider shows it"
   await vi.waitFor(() => expect(at("hosted", "shown")).toBe(true));
   expect(at("hosted", "hidden")).toBe(false);
   expect(changed).toHaveBeenCalled();
-  // Each is read once, however often the tab is asked about.
+  // Each is read once while fresh, however often the tab is asked about.
   expect(read.mock.calls.map(([pubkey]) => pubkey).sort()).toEqual([
     "hidden",
     "shown",
   ]);
+});
+
+it("reads a hosted agent's attention again when asked after a minute", async () => {
+  const { tab, at, read } = setup({
+    shown: { shown: true, attention: {}, timers: {} },
+  });
+  const now = vi.spyOn(Date, "now");
+  try {
+    at("hosted", "shown");
+    await vi.waitFor(() => expect(at("hosted", "shown")).toBe(true));
+    expect(read).toHaveBeenCalledTimes(1);
+    const first = Date.now();
+    now.mockReturnValue(first + 59_999);
+    at("hosted", "shown");
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(first + 60_000);
+    const changed = vi.fn();
+    tab?.subscribe?.(changed);
+    // The old answer stands while it is read again.
+    expect(at("hosted", "shown")).toBe(true);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(changed).toHaveBeenCalled());
+    expect(at("hosted", "shown")).toBe(true);
+  } finally {
+    now.mockRestore();
+  }
 });
