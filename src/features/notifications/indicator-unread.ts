@@ -1,13 +1,14 @@
 import type { Communities } from "../communities/service";
 import type { RelaySession } from "../relay/session";
 import { communityDestination } from "../communities/destination";
-import { activityCount } from "../relay/inbox";
+import { hasUnread } from "../relay/inbox";
 import { observeCommunityUnread, type UnreadGates } from "./community-unread";
 
 /** Notification gates: only conversations they allow light the indicator. */
 export type IndicatorGates = UnreadGates;
 
-/** What the Activity tab counts as unread: its badge's rule and mutes. */
+/** Activity conversations that may notify: muted conversations contribute only
+ * their explicit mentions, including DMs. The Activity list stays unchanged. */
 function observeCommunityActivity(
   session: RelaySession,
   scope: Readonly<{ viewer: string; communityOrigin: string }>,
@@ -18,22 +19,28 @@ function observeCommunityActivity(
     // While the live connection is down the count could be stale, so the Dock hides it.
     if (session.live.snapshot().status !== "connected") return publish(0);
     const preferences = session.sidebarPreferences.snapshot();
-    const muted = new Set(
-      preferences.cached ? undefined : preferences.data?.muted,
-    );
+    // Unknown mutes must not briefly show muted activity as a notification.
+    if (
+      preferences.cached ||
+      (preferences.status !== "ready" && preferences.status !== "unsupported")
+    )
+      return publish(0);
+    const muted = new Set(preferences.data?.muted);
     publish(
-      activityCount(
-        session.unread.inbox(),
-        muted,
-        gates &&
-          ((channelId) =>
+      session.unread.inbox().items.filter((item) => {
+        const visible = muted.has(item.channelId) ? item.mention : item;
+        return (
+          !!visible &&
+          hasUnread(visible) &&
+          (!gates ||
             gates.allows({
               version: 1,
               kind: "conversation",
               scope,
-              channelId,
-            })),
-      ),
+              channelId: item.channelId,
+            }))
+        );
+      }).length,
     );
   };
   // The live view also changes with catch-up and roster progress; only its
@@ -57,8 +64,8 @@ function observeCommunityActivity(
 }
 
 /** A host projection of the selected community's existing evidence, never a
- * new read owner: whether any row is unread, and how many conversations
- * Activity counts. */
+ * new read owner. The dot excludes muted rows; the count includes only explicit
+ * mentions in muted conversations. */
 export function bindUnreadIndicator(
   communities: Communities,
   project: (unread: boolean) => void,
@@ -110,6 +117,7 @@ export function bindUnreadIndicator(
         communityOrigin,
         (state) => publish(!!state?.unread),
         gates,
+        { excludeMuted: true },
       ),
       projectActivity
         ? observeCommunityActivity(

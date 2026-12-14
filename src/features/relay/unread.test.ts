@@ -4772,7 +4772,7 @@ it("inbox projects only matching mention evidence when a followed thread has new
   });
   expect(
     unread.inbox().items.find((item) => item.channelId === "dm")?.mention,
-  ).toBeUndefined();
+  ).toMatchObject({ messageIds: [dm.id], unreadCount: 1 });
 });
 
 it("inbox groups relevant conversations, preserves read rows and exact unread resume points", async () => {
