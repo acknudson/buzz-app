@@ -24,6 +24,7 @@ import { ToastProvider } from "../../shared/design-system/ui/Toast";
 import { retryFailedImages } from "../../shared/design-system/useReadyImage";
 import { AvatarEditor } from "./AvatarEditor";
 import { webpChunks } from "../messages/image-metadata";
+import { ANIMATION_MAX } from "../relay/video-preparation";
 import { useAvatarAnimation, useAvatarPreview } from "./use-avatar-preview";
 
 const community = "https://unjoined.example";
@@ -221,8 +222,11 @@ describe("an animated avatar", () => {
       ? new Response(fixture("animated.png"))
       : Response.json({});
   /** Images the hook preloads, each decoding as `decode` says. */
+  /** Preloads let go of, by clearing their source. */
+  let released = 0;
   function preloads(decode: () => Promise<void>) {
     const sources: string[] = [];
+    released = 0;
     vi.stubGlobal(
       "Image",
       class {
@@ -230,6 +234,9 @@ describe("an animated avatar", () => {
           sources.push(value);
         }
         decode = decode;
+        removeAttribute(name: string) {
+          if (name === "src") released++;
+        }
       },
     );
     vi.stubGlobal("fetch", serve);
@@ -310,12 +317,14 @@ describe("an animated avatar", () => {
     ]);
     expect(sources).toEqual([full(small)]);
     // Never more than the budget is asked for, and never from another host.
-    expect(requests.filter(({ url }) => url.includes("media"))).toEqual(
-      [small, large, wide].map((saved) => ({
+    // The descriptor names no type, so it reads its own copy of the budget.
+    expect(requests.filter(({ url }) => url.includes("media"))).toEqual([
+      ...[small, large, wide].map((saved) => ({
         url: full(saved),
         range: "bytes=0-29",
       })),
-    );
+      { url: full(wide), range: `bytes=0-${ANIMATION_MAX}` },
+    ]);
   });
 
   it("cancels a saved animation's download once no avatar shows it", async () => {
@@ -547,6 +556,17 @@ describe("an animated avatar", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("lets go of a download still decoding once no avatar shows it", async () => {
+    const sources = preloads(() => new Promise(() => {}));
+    const { unmount } = renderHook(() =>
+      useAvatarAnimation(descriptor, community),
+    );
+    await waitFor(() => expect(sources).toHaveLength(1));
+    expect(released).toBe(0);
+    unmount();
+    expect(released).toBe(1);
   });
 
   it("keeps the poster after a failed decode and retries on the mounted-image schedule", async () => {

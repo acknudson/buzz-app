@@ -102,13 +102,24 @@ export function useAvatarAnimation(
         if (!(await avatarAnimationFits(source, type, request.signal)))
           return false;
         const image = new Image();
-        image.src = source;
-        await (typeof image.decode === "function"
-          ? image.decode()
-          : new Promise((done, fail) => {
-              image.onload = done;
-              image.onerror = fail;
-            }));
+        // Leaving cancels the download and lets go of the decoder.
+        const release = () => {
+          image.onload = null;
+          image.onerror = null;
+          image.removeAttribute("src");
+        };
+        request.signal.addEventListener("abort", release, { once: true });
+        try {
+          image.src = source;
+          await (typeof image.decode === "function"
+            ? image.decode()
+            : new Promise((done, fail) => {
+                image.onload = done;
+                image.onerror = fail;
+              }));
+        } finally {
+          request.signal.removeEventListener("abort", release);
+        }
         return true;
       };
       attempt().then(
