@@ -641,8 +641,9 @@ it("breaks down pull request Changes into code, tests, and docs", async () => {
       files: {
         pageInfo: { hasNextPage: false },
         nodes: [
-          { path: "src/app.ts", additions: 100, deletions: 30 },
+          { path: "src/app.ts", additions: 90, deletions: 25 },
           { path: "src/latest.ts", additions: 20, deletions: 5 },
+          { path: "requirements.txt", additions: 10, deletions: 5 },
           { path: "infra/main.tf", additions: 20, deletions: 10 },
           { path: "src/app.test.ts", additions: 120, deletions: 20 },
           { path: "tests/fixtures/sample.md", additions: 40, deletions: 5 },

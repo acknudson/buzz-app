@@ -187,9 +187,9 @@ const time = (value: string | null | undefined) =>
 const TEST_SEGMENT = /(?:^|[-_.])(?:tests?|specs?)(?:[-_.]|$)/i;
 const TEST_CAMEL = /(?:^Test[A-Z]|(?:Test|Tests|Spec|Specs)(?:\.[^.]+)?$)/;
 const DOC_DIR = /^(?:docs?|documentation)$/i;
-const DOC_EXT = /\.(?:md|mdx|markdown|rst|txt|adoc)$/i;
+const DOC_EXT = /\.(?:md|mdx|markdown|rst|adoc)$/i;
 const DOC_NAME =
-  /^(?:README|CHANGELOG|CHANGES|LICENSE|LICENCE|AUTHORS|CONTRIBUTORS|NOTICE|COPYING)$/i;
+  /^(?:README|CHANGELOG|CHANGES|LICENSE|LICENCE|AUTHORS|CONTRIBUTORS|NOTICE|COPYING)(?:\.txt)?$/i;
 
 function classifyChangedFile(path: string): ChangeBreakdownEntry["label"] {
   const segments = path.split("/").filter(Boolean);
