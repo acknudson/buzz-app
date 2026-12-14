@@ -5284,10 +5284,8 @@ export class AgentsService extends Service implements Agents {
       },
     };
   }
-  hostedAttention(pubkey: AgentKey): HostedAttentionRead | undefined {
-    const agent = this.state.agents.find(
-      (entry) => entry.pubkey === pubkey && entry.place === "hosted",
-    );
+  hostedAttention(key: AgentKey): HostedAttentionRead | undefined {
+    const agent = this.hostedEntry(key);
     const provider = this.types().find((entry) => entry.key === agent?.type)
       ?.remote?.attention;
     const session = provider?.session ? provider.session() : "";
@@ -5295,9 +5293,9 @@ export class AgentsService extends Service implements Agents {
     return {
       key: JSON.stringify([session, agent.key, agent.relay]),
       read: async (signal) => {
-        const { agent, binding } = this.hosted(pubkey);
+        const { agent, binding } = this.hosted(key);
         return provider.read({
-          pubkey,
+          pubkey: agent.pubkey,
           community: agent.relay,
           signal: signal
             ? AbortSignal.any([signal, binding.controller.signal])
@@ -5378,12 +5376,21 @@ export class AgentsService extends Service implements Agents {
     if (!remote) throw new Error("No such agent on this device");
     return { agent, remote, origin, binding };
   }
+  /** The hosted agent shown now with this membership key, else with this
+   * pubkey. */
+  private hostedEntry(key: string) {
+    const hosted = this.state.agents.filter(
+      (entry) => entry.place === "hosted",
+    );
+    return (
+      hosted.find((entry) => entry.key === key) ??
+      hosted.find((entry) => entry.pubkey === key)
+    );
+  }
   /** A hosted agent shown now, finished or not, and its provider when its
    * type is installed: an unfinished setup's may not be. */
   private hostedListing(pubkey: string) {
-    const agent = this.state.agents.find(
-      (entry) => entry.pubkey === pubkey && entry.place === "hosted",
-    );
+    const agent = this.hostedEntry(pubkey);
     const origin = agent && originOf(agent.relay);
     const binding = agent && this.bindingOf(agent);
     if (!agent || !origin || !binding)
