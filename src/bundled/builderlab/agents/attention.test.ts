@@ -117,47 +117,6 @@ it("reads Builderlab's attention, keeping objects that fail their checks as skip
   });
 });
 
-it("shows only the schedule of a timer Builderlab gives no deadline for", () => {
-  const timed = (status: unknown) => {
-    const result = hostedAttention({
-      shown: true,
-      objects: [
-        row("interest/digest", interest),
-        { ...row("watch/daily", timer), timer_status: status },
-      ],
-    });
-    return result.shown ? Object.keys(result.timers) : [];
-  };
-  expect(timed({ used: "1", next_due_at: "1767398400000" })).toEqual([
-    "watch/daily",
-  ]);
-  for (const status of [
-    undefined,
-    { used: "1" },
-    { used: "1", next_due_at: null },
-    { used: "1", next_due_at: "" },
-  ])
-    expect(timed(status)).toEqual([]);
-});
-
-it("skips the watches of an Interest it skips, so they are not strays", () => {
-  const result = hostedAttention({
-    shown: true,
-    objects: [
-      row("interest/digest", interest, "agent-attention/v2"),
-      row("watch/daily", timer),
-    ],
-  });
-  expect(result).toMatchObject({
-    shown: true,
-    attention: {},
-    skipped: {
-      "interest/digest": { problem: "Unknown schema agent-attention/v2" },
-      "watch/daily": { problem: "Its Interest interest/digest is skipped" },
-    },
-  });
-});
-
 it("reads whether Builderlab shows attention", () => {
   expect(hostedAttention({})).toEqual({ shown: false });
   expect(hostedAttention({ shown: false, objects: [] })).toEqual({

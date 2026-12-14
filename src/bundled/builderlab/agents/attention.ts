@@ -29,44 +29,22 @@ export function hostedAttention(
   if (!Array.isArray(rows)) throw new Error(INVALID);
   const attention: Record<string, AttentionObject> = {};
   const skipped: Record<string, SkippedObject> = {};
-  const runs = new Map<string, Row["timer_status"]>();
+  const timers: Record<string, TimerState> = {};
   for (const row of rows as readonly Row[]) {
     const slug = row?.slug;
     if (typeof slug !== "string" || slug in attention || slug in skipped)
       continue;
     const { value, problem } = readRow(slug, row);
     // Builderlab sends no revision times; nothing shown reads them.
-    if (problem !== undefined)
+    if (problem !== undefined) {
       skipped[slug] = { slug, value, modifiedAt: 0, problem };
-    else {
-      attention[slug] = {
-        slug,
-        value: value as AttentionValue,
-        modifiedAt: 0,
-      };
-      runs.set(slug, row.timer_status);
+      continue;
     }
-  }
-  // A watch of a skipped Interest is skipped with it, as the relay reader does.
-  for (const object of Object.values(attention)) {
-    const parent =
-      object.value.type === "interest"
-        ? undefined
-        : `interest/${object.value.interest_id}`;
-    if (!parent || !skipped[parent]) continue;
-    skipped[object.slug] = {
-      ...object,
-      problem: `Its Interest ${parent} is skipped`,
-    };
-    delete attention[object.slug];
-    runs.delete(object.slug);
-  }
-  const timers: Record<string, TimerState> = {};
-  for (const [slug, run] of runs) {
-    const object = attention[slug]?.value;
-    const nextDue = integer(run?.next_due_at, 1);
-    const used = integer(run?.used ?? 0, 0);
-    if (object?.type === "timer" && nextDue !== undefined && used !== undefined)
+    const object = value as AttentionValue;
+    attention[slug] = { slug, value: object, modifiedAt: 0 };
+    const nextDue = integer(row.timer_status?.next_due_at);
+    const used = integer(row.timer_status?.used ?? 0);
+    if (object.type === "timer" && nextDue !== undefined && used !== undefined)
       timers[slug] = {
         armedAt: object.armed_at,
         nextDue: Math.floor(nextDue / 1000),
@@ -76,16 +54,10 @@ export function hostedAttention(
   return { shown: true, attention, skipped, timers };
 }
 
-/** A whole number at least `min` from a number or a number's string, as proto
- * JSON sends int64; undefined for anything else, including null and "". */
-function integer(value: unknown, min: number): number | undefined {
-  const number =
-    typeof value === "number"
-      ? value
-      : typeof value === "string" && value.trim()
-        ? Number(value)
-        : NaN;
-  return Number.isSafeInteger(number) && number >= min ? number : undefined;
+/** A safe integer from a number or a number's string, as proto JSON sends int64. */
+function integer(value: unknown): number | undefined {
+  const number = Number(value);
+  return Number.isSafeInteger(number) ? number : undefined;
 }
 
 /** The record's value as stored, and why it is not an attention object. */

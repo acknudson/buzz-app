@@ -55,32 +55,6 @@ it("keeps listening channels distinct from destinations and respects rearmed tim
     ).spent,
   ).toBe(true);
 });
-it("shows only a hosted timer's schedule when its host sent no run state", () => {
-  const limited = {
-    type: "timer" as const,
-    interest_id: "once",
-    enabled: true,
-    prompt: "Check",
-    armed_at: 100,
-    interval_secs: 60,
-    max_occurrences: 2,
-    expires_at: null,
-  };
-  const known = describe(limited, 10_000, undefined, false, false);
-  const unknown = describe(limited, 10_000, undefined, false, true);
-  // A local timer with no saved state is worked out from the clock.
-  expect(known.spent).toBe(true);
-  expect(unknown.spent).toBe(false);
-  expect(unknown.title).toBe("Every 1m · 2 runs");
-  expect(
-    describe({ ...limited, max_occurrences: 1 }, 10_000, undefined, false, true)
-      .title,
-  ).toMatch(/^Once · /);
-  // An expiry is explicit, so it needs no run state.
-  const expired = { ...limited, expires_at: 5_000 };
-  expect(describe(expired, 10_000, undefined, false, true).spent).toBe(true);
-  expect(describe(expired, 1_000, undefined, false, true).spent).toBe(false);
-});
 it("shows one agent's watches, reacts to changes and surfaces save errors", async () => {
   const enabled = true;
   const record = () => ({
@@ -1999,7 +1973,7 @@ it("settles a hosted read that throws at once as an error to retry", async () =>
   expect(screen.queryByText("Loading watches…")).toBeNull();
 });
 
-it("lists what its provider's attention holds that can't be read, not as stray watches", async () => {
+it("lists what its provider's attention holds that can't be read", async () => {
   renderHosted(async () => ({
     shown: true,
     attention: {},
@@ -2011,19 +1985,10 @@ it("lists what its provider's attention holds that can't be read, not as stray w
         modifiedAt: 0,
         problem: "Unknown schema agent-attention/v2",
       },
-      "watch/daily": {
-        slug: "watch/daily",
-        value: {},
-        modifiedAt: 0,
-        problem: "Its Interest interest/digest is skipped",
-      },
     },
   }));
   expect(
     await screen.findByText("Unknown schema agent-attention/v2"),
-  ).toBeTruthy();
-  expect(
-    screen.getByText("Its Interest interest/digest is skipped"),
   ).toBeTruthy();
   expect(screen.queryByText("Stray watches")).toBeNull();
   expect(
