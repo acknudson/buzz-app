@@ -254,3 +254,24 @@ it("waits for desktop's whole-range response before watching for a stall", async
     vi.useRealTimers();
   }
 });
+
+it("checks one URL saved as two types separately", async () => {
+  const gif = fixture("gif");
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+    const end = Number(new Headers(init.headers).get("range")?.split("-")[1]);
+    return new Response(gif.slice(0, end + 1), {
+      status: 206,
+      headers: {
+        "Content-Range": `bytes 0-${Math.min(end, gif.length - 1)}/${gif.length}`,
+      },
+    });
+  });
+  try {
+    const source = "/example/saved-twice";
+    const signal = new AbortController().signal;
+    expect(await avatarAnimationFits(source, "image/webp", signal)).toBe(false);
+    expect(await avatarAnimationFits(source, "image/gif", signal)).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

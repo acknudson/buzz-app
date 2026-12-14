@@ -177,8 +177,8 @@ export function playsAsAvatarAnimation(bytes: Uint8Array) {
   }
 }
 
-// Animations checked against the playback budget: settled verdicts by source
-// (the latest few), and checks in flight. A check nobody waits on any more is
+// Animations checked against the playback budget: settled verdicts by type
+// and source (the latest few), and checks in flight. A check nobody waits on any more is
 // cancelled.
 const VERDICTS_KEPT = 200;
 const verdicts = new Map<string, boolean>();
@@ -371,19 +371,22 @@ export function avatarAnimationFits(
   signal: AbortSignal,
 ): Promise<boolean> {
   if (signal.aborted) return Promise.reject(signal.reason);
-  const known = verdicts.get(source);
+  // The saved type decides how the bytes are read, so the same URL saved as
+  // another type gets its own check.
+  const key = `${type ?? ""} ${source}`;
+  const known = verdicts.get(key);
   if (known !== undefined) return Promise.resolve(known);
-  let check = checking.get(source);
+  let check = checking.get(key);
   if (!check) {
     const cancel = new AbortController();
     const verdict = readAnimationFits(source, type, cancel.signal);
     const entry = { verdict, waiting: 0, cancel };
-    checking.set(source, entry);
+    checking.set(key, entry);
     void verdict
       .then(
         (fits) => {
-          verdicts.delete(source);
-          verdicts.set(source, fits);
+          verdicts.delete(key);
+          verdicts.set(key, fits);
           for (const oldest of verdicts.keys()) {
             if (verdicts.size <= VERDICTS_KEPT) break;
             verdicts.delete(oldest);
@@ -394,7 +397,7 @@ export function avatarAnimationFits(
         },
       )
       .then(() => {
-        if (checking.get(source) === entry) checking.delete(source);
+        if (checking.get(key) === entry) checking.delete(key);
       });
     check = entry;
   }
@@ -406,7 +409,7 @@ export function avatarAnimationFits(
       joined = false;
       if (--shared.waiting === 0) {
         shared.cancel.abort();
-        if (checking.get(source) === shared) checking.delete(source);
+        if (checking.get(key) === shared) checking.delete(key);
       }
       reject(signal.reason);
     };
