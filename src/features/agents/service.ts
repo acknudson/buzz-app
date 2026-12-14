@@ -6266,6 +6266,7 @@ export class AgentsService extends Service implements Agents {
           attentionStorage: ____,
           attentionJoining: _____,
           attentionStaged: ______,
+          attentionPending: ________,
           attentionRefused: _______,
           ...rest
         } = saved;
