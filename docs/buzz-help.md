@@ -842,10 +842,13 @@ the decision; agents can read recent decisions with `smart_routing_log`.
 
 ### Inspect the Buzz window on macOS
 
-On macOS 13.3 or later, Beta and development builds can opt in to Safari Web
-Inspector. Open **Settings → Security** and turn on
-**Allow Safari Web Inspector**. Select the main Buzz window from Safari's
-**Develop** menu. Turn the switch off or quit Buzz to end access.
+On macOS 13.3 or later, local development builds and tagged beta releases
+(`-beta.N`) can opt in to Safari Web Inspector. The **Beta** update channel
+serves preview builds (`-preview.N`), where the switch is unavailable.
+
+Open **Settings → Security** and turn on **Allow Safari Web Inspector**.
+Select the main Buzz window from Safari's **Develop** menu. Turn the switch
+off or quit Buzz to end access.
 
 ### Buzz asks for FFmpeg when I upload a file
 
