@@ -411,10 +411,7 @@ export function createRelaySession(
     revision: number;
     incoming?: "replay" | "live";
   }>(4096, 8 * 1024 * 1024);
-  // Listeners get the visible events and the batch before visibility filtering.
-  const observations = new Set<
-    (events: readonly RelayEvent[], raw: readonly RelayEvent[]) => void
-  >();
+  const observations = new Set<(events: readonly RelayEvent[]) => void>();
   const incomingListeners = new Set<IncomingListener>();
   const liveEventListeners = new Set<LiveListener>();
   const replayListeners = new Set<LiveListener>();
@@ -1227,7 +1224,7 @@ export function createRelaySession(
         try {
           for (const listener of observations) {
             if (closed || epoch !== accessEpoch) return;
-            listener(visible, events);
+            listener(visible);
           }
         } finally {
           dropBatchLocal();
@@ -3807,11 +3804,8 @@ export function createRelaySession(
       // shown from a resume must not either, or a reply the relay no longer
       // returns would outlive its refresh.
       if (seed || !resume) thread.receive(retained);
-      const receive = (
-        events: readonly RelayEvent[],
-        raw: readonly RelayEvent[],
-      ) => {
-        thread.receive(events, raw);
+      const receive = (events: readonly RelayEvent[]) => {
+        thread.receive(events);
         // Retained thread evidence can change without a snapshot notification.
         dropBatchLocal();
       };

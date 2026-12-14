@@ -1,4 +1,4 @@
-import { afterEach, assert, expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { createRelaySession } from "./session";
 import { createThreadView } from "./threads";
 import { ReadError } from "./errors";
@@ -252,9 +252,6 @@ const otherReply = message(alice, "a", "Other reply", 3, [
 const sibling = message(alice, "a", "Sibling", 20, [
   ["e", root.id, "", "reply"],
 ]);
-const upper = message(alice, "a", "Upper reply", 20, [
-  ["e", root.id.toUpperCase(), "", "reply"],
-]);
 const edit = aux(40003, reply, "Edited target");
 const deletion = signed(alice, {
   kind: 5,
@@ -262,29 +259,21 @@ const deletion = signed(alice, {
   created_at: 30,
   tags: [["e", sibling.id]],
 });
-// [case, named root, cached, early window rows, traffic before the target,
-// reread window rows (none when the early reads are used), shown contents]
+// [case, named root, cached, early window rows, live traffic before the
+// target, catch-up answer (none when the hint is wrong), shown contents]
 it.each([
-  [
-    "reads it alongside the target",
-    root,
-    [],
-    [],
-    [],
-    undefined,
-    ["Selected reply"],
-  ],
+  ["reads it alongside the target", root, [], [], [], [], ["Selected reply"]],
   [
     "rereads the root the target names when it names another",
     other,
     [],
     [otherReply],
     [],
-    [],
+    undefined,
     ["Selected reply"],
   ],
   [
-    "rereads it after a reply arrives",
+    "catches up on a reply that arrives first",
     root,
     [],
     [],
@@ -293,7 +282,7 @@ it.each([
     ["Sibling", "Selected reply"],
   ],
   [
-    "rereads a cached target's thread after a reply arrives",
+    "keeps a cached target's live reply without paging older",
     root,
     [reply],
     [],
@@ -302,44 +291,35 @@ it.each([
     ["Sibling", "Selected reply"],
   ],
   [
-    "rereads it after a row it read is deleted",
+    "catches up on a deletion of a row it read",
     root,
     [],
     [sibling],
     [deletion],
-    [],
+    [deletion],
     ["Selected reply"],
   ],
   [
-    "rereads it after a cached row it read is deleted",
+    "catches up on a deletion of a cached row it read",
     root,
     [sibling],
     [sibling],
     [deletion],
-    [],
+    [deletion],
     ["Selected reply"],
   ],
   [
-    "rereads it after a reply with an uppercase root ID arrives",
-    root,
-    [],
-    [],
-    [upper],
-    [upper],
-    ["Upper reply", "Selected reply"],
-  ],
-  [
-    "rereads it after the target it read is edited",
+    "catches up on an edit to the target",
     root,
     [],
     [reply],
     [edit],
-    [reply, edit],
+    [edit],
     ["Edited target"],
   ],
 ] as const)(
   "an opening that names its root %s",
-  async (_, named, cached, rows, traffic, reread, shown) => {
+  async (_, named, cached, rows, traffic, caught, shown) => {
     const h = setup(reply.id, false, named.id, cached);
     const loading = h.view.refresh();
     await flush();
@@ -356,15 +336,28 @@ it.each([
     const namedWindow = find((filter) => !!filter.thread_window);
     expect(sent).toHaveLength(4);
     namedRoot.respond([named]);
-    await threadWindowAnswer(by, namedWindow, rows);
+    // Older replies remain, so a reply kept across the opening that this
+    // window lacks would page toward it.
+    await threadWindowAnswer(by, namedWindow, rows, root);
+    // Live traffic before the target names the root reaches no thread yet.
     if (traffic.length) h.traffic.receive(traffic);
     target.respond([reply]);
     overlays.respond([]);
     await flush();
-    // Thread traffic leaves the root read standing; a different root does not.
-    if (reread && named !== root) await respondThread(h, reread);
-    else if (reread) await threadWindowAnswer(by, await h.sent(), reread);
+    if (!caught) await respondThread(h);
     await loading;
+    if (caught) {
+      const catchUp = await h.sent();
+      expect(catchUp.filters).toMatchObject([
+        { "#e": [root.id], since: expect.any(Number) },
+        {
+          "#e": expect.arrayContaining([root.id, reply.id]),
+          since: expect.any(Number),
+        },
+      ]);
+      catchUp.respond([...caught]);
+      await flush();
+    }
     expect(h.pending).toHaveLength(0);
     expect(h.view.snapshot()).toMatchObject({
       root: { id: root.id },
@@ -374,114 +367,6 @@ it.each([
     expect(h.view.snapshot().replies.map((row) => row.content)).toEqual(shown);
   },
 );
-
-async function hintedReads(named: RelayEvent) {
-  const h = setup(reply.id, false, named.id);
-  const loading = h.view.refresh();
-  await flush();
-  const sent = h.pending.splice(0);
-  // The target's reads queue ahead of the guesses: a busy reader serves them
-  // first.
-  expect(
-    sent.map(({ filters: [filter] }) =>
-      filter?.thread_window ? "window" : (filter?.ids?.[0] ?? "overlays"),
-    ),
-  ).toEqual([reply.id, "overlays", named.id, "window"]);
-  const [target, overlays, namedRoot, namedWindow] = sent;
-  assert(target && overlays && namedRoot && namedWindow);
-  return { h, loading, target, overlays, namedRoot, namedWindow };
-}
-
-it("an opening that names another root stops its guesses once the target answers", async () => {
-  const { h, loading, target, overlays, namedRoot, namedWindow } =
-    await hintedReads(other);
-  target.respond([reply]);
-  await flush();
-  expect(namedRoot.signal?.aborted).toBe(true);
-  expect(namedWindow.signal?.aborted).toBe(true);
-  overlays.respond([]);
-  await respondThread(h);
-  await loading;
-  expect(h.view.snapshot().root?.id).toBe(root.id);
-});
-
-it("an opening that names its root gives up an unanswered guess for the target's follow-up read", async () => {
-  const { h, loading, target, overlays, namedRoot, namedWindow } =
-    await hintedReads(root);
-  namedRoot.respond([root]);
-  target.respond([reply]);
-  overlays.respond([aux(7, reply, "+")]);
-  const tombstones = await h.sent();
-  expect(tombstones.filters[0]?.kinds).toEqual([5, 9005]);
-  expect(namedWindow.signal?.aborted).toBe(true);
-  tombstones.respond([]);
-  await respondThread(h, [reply]);
-  await loading;
-  expect(h.view.snapshot().target?.reactions).toMatchObject([{ content: "+" }]);
-});
-
-it("an opening that names its root rereads it for a reaction the view could not keep yet", async () => {
-  const { h, loading, target, overlays, namedRoot, namedWindow } =
-    await hintedReads(root);
-  // A reaction naming the root and the reply needs both rows to be kept.
-  const reaction = signed(alice, {
-    kind: 7,
-    content: "+",
-    created_at: 10001,
-    tags: [
-      ["h", "a"],
-      ["e", root.id],
-      ["e", reply.id],
-    ],
-  });
-  namedRoot.respond([root]);
-  await threadWindowAnswer(by, namedWindow, [reply]);
-  h.traffic.receive([reaction]);
-  target.respond([reply]);
-  overlays.respond([reaction]);
-  (await h.sent()).respond([]);
-  await respondThread(h, [reply, reaction]);
-  await loading;
-  expect(h.pending).toHaveLength(0);
-  expect(h.view.snapshot().target?.reactions).toMatchObject([{ content: "+" }]);
-});
-
-it("an opening that names its root rereads it after a deletion with a reply marker", async () => {
-  const { h, loading, target, overlays, namedRoot, namedWindow } =
-    await hintedReads(root);
-  namedRoot.respond([root]);
-  await threadWindowAnswer(by, namedWindow, []);
-  h.traffic.receive([
-    signed(alice, {
-      kind: 5,
-      content: "",
-      created_at: 30,
-      tags: [["e", root.id, "", "reply"]],
-    }),
-  ]);
-  target.respond([reply]);
-  overlays.respond([]);
-  const reread = await h.sent();
-  expect(reread.filters[0]?.ids).toEqual([root.id]);
-  reread.respond([]);
-  await loading;
-  expect(h.view.snapshot()).toMatchObject({
-    status: "error",
-    rootVerified: undefined,
-  });
-});
-
-it("an opening that names its root does not read it again after it fails", async () => {
-  const { h, loading, target, overlays, namedRoot, namedWindow } =
-    await hintedReads(root);
-  target.respond([reply]);
-  overlays.respond([]);
-  await threadWindowAnswer(by, namedWindow, []);
-  namedRoot.fail(new Error("offline"));
-  await loading;
-  expect(h.pending).toHaveLength(0);
-  expect(h.view.snapshot().status).toBe("error");
-});
 
 it("an opening that names its root does not join a preview's older window read", async () => {
   const h = setup(reply.id, false, root.id);
@@ -506,6 +391,7 @@ it("an opening that names its root does not join a preview's older window read",
     else read.respond([]);
   }
   await loading;
+  (await h.sent()).respond([]);
   expect(h.pending).toHaveLength(0);
   expect(h.view.snapshot().replies.map((row) => row.content)).toEqual([
     "Selected reply",
