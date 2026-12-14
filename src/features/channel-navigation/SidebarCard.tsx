@@ -324,6 +324,16 @@ function SidebarCardRow({
   const card = useContext(Card);
   if (!card) throw new Error("A sidebar card row renders inside its card");
   const selected = isSelectedDestination(destination, card.current);
+  const conversation = destination.kind === "conversation";
+  const wholeChannel =
+    conversation &&
+    destination.messageId === undefined &&
+    destination.panel === undefined;
+  const rowId = conversation
+    ? wholeChannel
+      ? destination.channelId
+      : targetKey(destination)
+    : undefined;
   // A body's own store updates rerender it, not the sidebar that reveals the
   // open destination: committed rows retry a pending reveal.
   const item = useRef<HTMLDivElement>(null);
@@ -345,6 +355,10 @@ function SidebarCardRow({
   return (
     <div ref={item} className={styles.contributionNavigationItem}>
       <SpringLoadedNavigationItem
+        data-sidebar-row-id={rowId}
+        data-sidebar-channel-id={
+          wholeChannel ? destination.channelId : undefined
+        }
         label={label}
         icon={icon}
         trailing={
