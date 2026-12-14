@@ -104,9 +104,10 @@ export type FileCardProps = Readonly<{
    * like Download, such as Copy or Show files. The renderer decides when it
    * shows and what it does; the host only draws it and calls `onClick`.
    * `label` is the button's accessible name, so keep it stable and show a
-   * result by swapping `icon`, with the renderer's own `role="status"`
-   * beside the card saying what happened. Hosts without
-   * `FileCardComponent.supportsAction` leave it out. */
+   * result by swapping `icon`, with the renderer's own empty, hidden
+   * `role="status"` with `data-copy-skip` beside the card saying what
+   * happened. Hosts without `FileCardComponent.supportsAction` leave it
+   * out. */
   action?: FileCardAction | undefined;
 }>;
 export type FileCardAction = Readonly<{
