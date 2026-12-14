@@ -690,7 +690,12 @@ it("keeps an oversized animation as a still when the user chooses it", async () 
   const still = new File(["poster"], "avatar.png", { type: "image/png" });
   vi.mocked(prepareAvatarStill).mockResolvedValueOnce(still);
   const picture = "https://a.example/still.png";
-  vi.mocked(uploadAvatar).mockResolvedValueOnce(picture);
+  let uploaded!: () => void;
+  vi.mocked(uploadAvatar).mockReturnValueOnce(
+    new Promise((resolve) => {
+      uploaded = () => resolve(picture);
+    }),
+  );
   const { agents, dialog, user } = setup(
     [echo],
     undefined,
@@ -706,10 +711,19 @@ it("keeps an oversized animation as a still when the user chooses it", async () 
     name: "Use still picture",
   });
   await user.click(useStill);
-  // The offer goes away once pressed; focus lands on the upload control.
-  expect(
-    within(dialog).getByRole("tab", { name: "Upload image" }),
-  ).toHaveFocus();
+  // The offer goes away once pressed; focus follows the upload, then returns
+  // to the upload control.
+  await waitFor(() =>
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel upload" }),
+    ).toHaveFocus(),
+  );
+  uploaded();
+  await waitFor(() =>
+    expect(
+      within(dialog).getByRole("tab", { name: "Upload image" }),
+    ).toHaveFocus(),
+  );
   await waitFor(() => expect(createButton()).toBeEnabled());
   await user.click(createButton());
   await waitFor(() =>

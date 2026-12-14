@@ -824,6 +824,21 @@ export function AgentAvatarPicker({
   const locked = disabled || busy;
   const lockedRef = useRef(locked);
   lockedRef.current = locked;
+  // After **Use still picture**, focus follows the upload: Cancel upload while
+  // it runs, then the upload tab, so it never falls to the page.
+  const focusUpload = useRef(false);
+  const cancelUploadButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!focusUpload.current) return;
+    if (busy) {
+      cancelUploadButton.current?.focus();
+      return;
+    }
+    focusUpload.current = false;
+    tabList.current
+      ?.querySelector<HTMLElement>(`[role="tab"][title="${uploadTabLabel}"]`)
+      ?.focus();
+  }, [busy]);
   /** Lands a render: in this source's kept pick, and in the draft if it is
    * still the newest pick there. An older render never replaces either. */
   const land = (
@@ -1050,6 +1065,7 @@ export function AgentAvatarPicker({
                       variant="glass"
                       shape="round"
                       size="large"
+                      ref={cancelUploadButton}
                       aria-label="Cancel upload"
                       icon={
                         <span className={styles.uploadControl}>
@@ -1362,13 +1378,7 @@ export function AgentAvatarPicker({
                 size="sm"
                 disabled={locked}
                 onClick={() => {
-                  // This offer goes away once pressed, so focus moves to the
-                  // upload control rather than falling to the dialog.
-                  tabList.current
-                    ?.querySelector<HTMLElement>(
-                      `[role="tab"][title="${uploadTabLabel}"]`,
-                    )
-                    ?.focus();
+                  focusUpload.current = true;
                   void upload(error.still, true);
                 }}
               >
