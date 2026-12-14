@@ -1861,3 +1861,73 @@ it("confirms deleting an Interest whose only watch was skipped", () => {
   expect(screen.getByRole("alertdialog")).toBeTruthy();
   expect(save).not.toHaveBeenCalled();
 });
+it("shows a hosted agent's attention from its provider, without controls", async () => {
+  const hostedAgent = {
+    key: "membership-h",
+    pubkey: "h",
+    owner: viewer,
+    relay: "wss://example.com",
+    name: "Hal",
+    place: "hosted",
+    attention: {},
+    skipped: {},
+    timers: {},
+    attentionEnabled: false,
+  };
+  let answer: unknown = { shown: true, updateRequired: true };
+  const snapshot = { status: "ready", running: [] };
+  const disconnected = { status: "disconnected", ...community };
+  const ctx = {
+    react: React,
+    agents: {
+      presentWatch: () => undefined,
+      snapshot: () => snapshot,
+      subscribe: () => () => {},
+      save: vi.fn(),
+      hostedAttention: () => () => Promise.resolve(answer),
+    },
+    relay: { snapshot: () => disconnected, subscribe: () => () => {} },
+  } as unknown as Context;
+  const Tab = createTab(ctx);
+  render(React.createElement(Tab, { agent: hostedAgent as never }));
+  expect(
+    await screen.findByText("Update Buzz to see Hal's attention."),
+  ).toBeTruthy();
+  cleanup();
+
+  answer = {
+    shown: true,
+    timers: {},
+    attention: {
+      "interest/digest": {
+        slug: "interest/digest",
+        modifiedAt: 0,
+        value: { type: "interest", instructions: "Post the daily digest." },
+      },
+      "watch/daily": {
+        slug: "watch/daily",
+        modifiedAt: 0,
+        value: {
+          type: "timer",
+          interest_id: "digest",
+          enabled: true,
+          prompt: "Post it.",
+          armed_at: Math.floor(Date.now() / 1000),
+          interval_secs: 86_400,
+          max_occurrences: null,
+          expires_at: null,
+        },
+      },
+    },
+  };
+  render(React.createElement(createTab(ctx), { agent: hostedAgent as never }));
+  const page = screen.getByRole("region", { name: "Attention" });
+  expect(
+    await within(page).findByRole("heading", { name: "digest" }),
+  ).toBeTruthy();
+  expect(within(page).getByText(/runs on its host/)).toBeTruthy();
+  expect(within(page).getAllByText("Active")).toHaveLength(2);
+  // Its provider runs it: nothing here pauses or deletes it.
+  expect(within(page).queryByRole("button", { name: /status for/ })).toBeNull();
+  expect(ctx.agents.save).not.toHaveBeenCalled();
+});

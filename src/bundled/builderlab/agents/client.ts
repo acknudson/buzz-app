@@ -1,7 +1,8 @@
 import { transientStatus } from "../../../features/relay/errors";
 import { terminalOutcome } from "../../../features/agents/observer";
 import { retryRead } from "../../../features/relay/read-retry";
-import { invoke } from "@tauri-apps/api/core";
+import { getVersion } from "@tauri-apps/api/app";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { nativeIdentityEnabled } from "../../../features/identity/service";
 import type {
   HostResponse,
@@ -12,7 +13,9 @@ import {
   PUBKEY_ALREADY_BOUND,
   ApiFailure,
 } from "../communities/api";
+import type { HostedAttention } from "../../../features/agents/types";
 import type { LinkOutcomes } from "../link-outcomes";
+import { hostedAttention } from "./attention";
 import { managementTimestamp } from "../management-date";
 import {
   sessionTarget,
@@ -159,6 +162,14 @@ const LINK_ERRORS: Record<string, string> = {
 // of one sign-in; they share one binding attempt.
 const linking = new WeakMap<Credential, Promise<void>>();
 
+/** This app's version, which Builderlab reads to tell an app it has
+ * outgrown to update; none outside the desktop app. */
+let appVersion: Promise<string | undefined> | undefined;
+const version = () =>
+  (appVersion ??= isTauri()
+    ? getVersion().catch(() => undefined)
+    : Promise.resolve(undefined));
+
 export function createAgentClient(
   session: BuilderlabSession,
   // Without native identity (the dev viewer), owner proofs come from the
@@ -243,7 +254,8 @@ export function createAgentClient(
       | "list-agents"
       | "get-agent-turn-status"
       | "list-agent-sessions"
-      | "get-agent-session-messages",
+      | "get-agent-session-messages"
+      | "get-agent-attention",
     body: unknown,
     signal: AbortSignal,
   ) {
@@ -669,6 +681,27 @@ export function createAgentClient(
     },
     /** Stops the agent's turn in one conversation. False when nothing there
      * was running. */
+    /** The agent's attention in its community, as Builderlab holds and
+     * runs it. Builderlab decides from this app's version whether it can
+     * show it, so an app it has outgrown asks to be updated. */
+    async attention(
+      agent: Pick<RemoteAgent, "id">,
+      community: string,
+      signal: AbortSignal,
+    ): Promise<HostedAttention> {
+      const appVersion = await version();
+      const result = await readRequest(
+        "get-agent-attention",
+        {
+          agent_id: agent.id,
+          // Beekeeper keys attention by the community's host.
+          community: communityHost(community),
+          ...(appVersion && { app_version: appVersion }),
+        },
+        signal,
+      );
+      return hostedAttention(result);
+    },
     async cancelTurn(
       agent: Pick<RemoteAgent, "id">,
       place: Readonly<{

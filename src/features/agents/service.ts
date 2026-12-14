@@ -336,6 +336,7 @@ import type {
   GatewayHarnessSource,
   HandoffSource,
   HostedAgentType,
+  HostedAttention,
   HostedInstructions,
   Models,
   ModelSettings,
@@ -5252,6 +5253,26 @@ export class AgentsService extends Service implements Agents {
           throw new Error(HOSTED_INSTRUCTIONS_CHANGED);
         await provider.set({ ...call(signal), instructions });
       },
+    };
+  }
+  hostedAttention(
+    pubkey: AgentKey,
+  ): ((signal?: AbortSignal) => Promise<HostedAttention>) | undefined {
+    const agent = this.state.agents.find(
+      (entry) => entry.pubkey === pubkey && entry.place === "hosted",
+    );
+    const provider = this.types().find((entry) => entry.key === agent?.type)
+      ?.remote?.attention;
+    if (!provider) return undefined;
+    return (signal) => {
+      const { agent, binding } = this.hosted(pubkey);
+      return provider({
+        pubkey,
+        community: agent.relay,
+        signal: signal
+          ? AbortSignal.any([signal, binding.controller.signal])
+          : binding.controller.signal,
+      });
     };
   }
   /** Stops the hosted agent's turn in `place`; false when none was running. */

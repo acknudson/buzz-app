@@ -235,6 +235,12 @@ export function builderlabType(
             );
           }),
       },
+      // Read when Attention asks; never starts sign-in, so a signed-out
+      // owner sees no remote attention until they sign in.
+      attention: ({ pubkey, community, signal }) =>
+        pinned(signal, async (signal) =>
+          client.attention(await resolve(pubkey, signal), community, signal),
+        ),
       remove: ({ pubkey, signal }) =>
         pinned(signal, async (signal) => {
           await session.ensureSignedIn(signal);
