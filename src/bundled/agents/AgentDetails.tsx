@@ -353,15 +353,9 @@ export function AgentDetails({
                     }
             }
           >
-            <ProfileBackdrop src={backdrop} panelArtwork>
+            <ProfileBackdrop src={animatedBackdrop ?? backdrop} panelArtwork>
               {pack ? (
                 <PackedAgentAvatar avatar={pack} fit="cover" />
-              ) : animatedBackdrop ? (
-                <img
-                  src={animatedBackdrop}
-                  alt=""
-                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                />
               ) : undefined}
             </ProfileBackdrop>
             <motion.div

@@ -813,8 +813,13 @@ it("plays an uploaded animation behind the portrait as well as in it", async () 
       [...container.querySelectorAll("img")].filter((image) =>
         image.getAttribute("src")?.endsWith(encodeURIComponent(animation)),
       );
-    // The portrait and the backdrop behind it.
-    await waitFor(() => expect(playing()).toHaveLength(2));
+    // The portrait, and the backdrop artwork behind it.
+    await waitFor(() => expect(playing()).toHaveLength(1));
+    expect(
+      [...container.querySelectorAll<HTMLElement>("[style]")].some((node) =>
+        node.style.backgroundImage.includes(encodeURIComponent(animation)),
+      ),
+    ).toBe(true);
   } finally {
     Reflect.deleteProperty(HTMLImageElement.prototype, "decode");
   }

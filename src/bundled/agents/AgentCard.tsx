@@ -1,6 +1,6 @@
 // An agent as a card: its portrait large, its name, and one line about it.
-// Pack avatars play their animation, and an uploaded animated avatar plays its
-// APNG in the large portrait; any other picture shows still.
+// Pack avatars play their animation, and an uploaded animated GIF or WebP
+// plays in the large portrait; any other picture shows still.
 import type { ComponentProps, ReactNode } from "react";
 import { agentAvatars } from "../../features/agents/avatar-packs";
 import { StarFilledIcon } from "../../shared/design-system/icons";
