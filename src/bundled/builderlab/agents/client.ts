@@ -162,8 +162,9 @@ const LINK_ERRORS: Record<string, string> = {
 // of one sign-in; they share one binding attempt.
 const linking = new WeakMap<Credential, Promise<void>>();
 
-/** This app's version, which Builderlab records with an attention read; none
- * outside the desktop app. */
+/** Carries this app's version, which Builderlab records. */
+const APP_VERSION_HEADER = "X-Buzz-App-Version";
+/** This app's version; none outside the desktop app. */
 let appVersion: Promise<string | undefined> | undefined;
 const version = () =>
   (appVersion ??= isTauri()
@@ -206,6 +207,7 @@ export function createAgentClient(
     path: string,
     body: unknown,
     signal: AbortSignal,
+    headers?: Readonly<Record<string, string>>,
   ): Promise<Record<string, unknown>> {
     signal.throwIfAborted();
     const credential = await remoteCredential(
@@ -218,6 +220,7 @@ export function createAgentClient(
         path: `/v3/beekeeper/${path}`,
         method: "POST",
         headers: {
+          ...headers,
           Accept: "application/json",
           "Content-Type": "application/json",
         },
@@ -258,13 +261,14 @@ export function createAgentClient(
       | "get-agent-attention",
     body: unknown,
     signal: AbortSignal,
+    headers?: Readonly<Record<string, string>>,
   ) {
     signal.throwIfAborted();
     const credential = session.credential();
     return retryRead(
       (signal) => {
         check(credential, signal);
-        return request(path, body, signal);
+        return request(path, body, signal, headers);
       },
       signal,
       isRetryableAgentRead,
@@ -693,9 +697,9 @@ export function createAgentClient(
           agent_id: agent.id,
           // Beekeeper keys attention by the community's host.
           community: communityHost(community),
-          ...(appVersion && { app_version: appVersion }),
         },
         signal,
+        appVersion ? { [APP_VERSION_HEADER]: appVersion } : undefined,
       );
       return hostedAttention(result);
     },
