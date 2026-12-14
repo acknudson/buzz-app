@@ -1066,6 +1066,20 @@ test("media proxy reads other unavailable media once", async () => {
   }
 });
 
+test("media proxy reads a variant once when the relay is unavailable", async () => {
+  const emoji = `${fixtureRelayUrl}/media/${blob}.emoji.webp`;
+  const h = await harness(() => new Response("unavailable", { status: 503 }));
+  try {
+    const response = await fetch(
+      `${h.base}/api/relay/media?url=${encodeURIComponent(emoji)}`,
+    );
+    expect(response.status).toBe(503);
+    expect(h.calls.map((call) => call.url)).toEqual([emoji]);
+  } finally {
+    await h.close();
+  }
+});
+
 test("media proxy accepts only the media URLs the native proxy accepts", async () => {
   const relayHost = new URL(fixtureRelayUrl).host;
   const scheme = new URL(fixtureRelayUrl).protocol;

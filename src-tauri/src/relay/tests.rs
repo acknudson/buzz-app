@@ -2050,7 +2050,8 @@ fn js_signs_emoji_sets_but_never_blossom_tokens() {
 
 /// Answers requests for a variant (`.thumb.webp`, `.medium.webp` and so on)
 /// with each of `statuses` in turn, repeating the last, and a 200 there with
-/// a WebP. Other paths get the JPEG. Records every requested path.
+/// a WebP. A 503 says the variant is building, with `Retry-After`. Other paths
+/// get the JPEG. Records every requested path.
 fn variant_server(
     statuses: &'static [&'static str],
 ) -> (Url, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
@@ -2068,7 +2069,11 @@ fn variant_server(
         } else {
             ""
         };
-        http_response(status, "image/webp", body)
+        let response = http_response(status, "image/webp", body);
+        if status.starts_with("503") {
+            return response.replacen("\r\n", "\r\nRetry-After: 1\r\n", 1);
+        }
+        response
     })
 }
 
@@ -2197,6 +2202,7 @@ async fn only_a_variant_being_built_is_read_again() {
     let reads = [
         (format!("/media/{hash}.png"), None),
         (format!("/media/{hash}.thumb.webp"), None),
+        (format!("/media/{hash}.emoji.webp"), None),
         (format!("/media/{hash}.emoji.webp"), Some((0, 3))),
     ];
     for (path, range) in &reads {
@@ -2696,48 +2702,50 @@ async fn saved_images_are_served_without_a_relay_read_until_cleared() {
 }
 
 #[tokio::test]
-async fn an_unreachable_variant_shows_the_original_an_older_build_saved() {
-    let dir = tempfile::tempdir().unwrap();
-    let cache = MediaCache::new(Some(dir.path().into()));
-    let host = IdentityHost::fixture();
-    let (online, _) = variant_server(&["200 OK"]);
-    let offline = {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap()
-    };
-    let hash = "a".repeat(64);
-    for base in [&online, &offline] {
-        let original = base.join(&format!("/media/{hash}.gif")).unwrap();
-        cache
-            .put(
-                &original,
-                Some("c"),
-                cache.ticket(),
-                "image/gif",
-                b"saved gif",
-            )
-            .unwrap();
-    }
+async fn an_unreachable_variant_shows_the_saved_original() {
     // Released builds name every file `digest(url)`, with no `.original`.
-    for entry in files_under(dir.path()) {
-        if let Some(plain) = entry.to_str().unwrap().strip_suffix(".original") {
-            std::fs::rename(&entry, plain).unwrap();
-        }
-    }
-    let read = |base: &Url| {
-        let request = MediaRequest {
-            channel: Some("c".into()),
-            ..image(
-                base.join(&format!("/media/{hash}.emoji.webp")).unwrap(),
-                Some(base.join(&format!("/media/{hash}.gif")).unwrap()),
-            )
+    for older_build in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = MediaCache::new(Some(dir.path().into()));
+        let host = IdentityHost::fixture();
+        let (online, _) = variant_server(&["200 OK"]);
+        let offline = {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap()
         };
-        cached_media(&cache, &host, None, request)
-    };
-    let response = read(&offline).await.unwrap();
-    assert_eq!(response.body(), b"saved gif");
-    assert_eq!(response.headers()["content-type"], "image/gif");
-    assert_eq!(read(&online).await.unwrap().body(), b"webp");
+        let hash = "a".repeat(64);
+        for base in [&online, &offline] {
+            let original = base.join(&format!("/media/{hash}.gif")).unwrap();
+            cache
+                .put(
+                    &original,
+                    Some("c"),
+                    cache.ticket(),
+                    "image/gif",
+                    b"saved gif",
+                )
+                .unwrap();
+        }
+        for entry in files_under(dir.path()).into_iter().filter(|_| older_build) {
+            if let Some(plain) = entry.to_str().unwrap().strip_suffix(".original") {
+                std::fs::rename(&entry, plain).unwrap();
+            }
+        }
+        let read = |base: &Url| {
+            let request = MediaRequest {
+                channel: Some("c".into()),
+                ..image(
+                    base.join(&format!("/media/{hash}.emoji.webp")).unwrap(),
+                    Some(base.join(&format!("/media/{hash}.gif")).unwrap()),
+                )
+            };
+            cached_media(&cache, &host, None, request)
+        };
+        let response = read(&offline).await.unwrap();
+        assert_eq!(response.body(), b"saved gif", "older build: {older_build}");
+        assert_eq!(response.headers()["content-type"], "image/gif");
+        assert_eq!(read(&online).await.unwrap().body(), b"webp");
+    }
 }
 
 fn files_under(dir: &std::path::Path) -> Vec<std::path::PathBuf> {

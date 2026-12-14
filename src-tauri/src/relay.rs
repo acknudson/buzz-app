@@ -1644,10 +1644,10 @@ async fn serve_media_request(
     Ok(response)
 }
 
-/// Builds before variants loaded each image from its original URL and saved
-/// it there, so when the relay can't serve a variant, such as offline, that
-/// copy still shows the image.
-async fn legacy_original(
+/// The saved original, so a variant the relay can't serve, such as offline,
+/// still shows the image. Builds before variants loaded each image from its
+/// original URL and saved it under a plain name.
+async fn saved_original(
     cache: &MediaCache,
     original: Option<Url>,
     channel: Option<String>,
@@ -1655,7 +1655,10 @@ async fn legacy_original(
     let original = original?;
     let cache = cache.clone();
     let saved = tauri::async_runtime::spawn_blocking(move || {
-        cache.get_legacy(&original, channel.as_deref())
+        let channel = channel.as_deref();
+        cache
+            .get(&original, channel)
+            .or_else(|| cache.get_legacy(&original, channel))
     })
     .await
     .ok()??;
@@ -1705,11 +1708,7 @@ async fn cached_media(
     // originals' budget and is found by the next read of the same variant.
     let (url, response) = match serve_media(host, fi, url, None).await {
         Ok(served) => served,
-        Err(status) => {
-            return legacy_original(cache, original, channel)
-                .await
-                .ok_or(status)
-        }
+        Err(status) => return saved_original(cache, original, channel).await.ok_or(status),
     };
     if let Some(kind) = saved_kind(&response) {
         let cache = cache.clone();
@@ -2379,22 +2378,10 @@ async fn serve_media(
     url: Url,
     range: Option<(u64, u64)>,
 ) -> std::result::Result<(Url, tauri::http::Response<Vec<u8>>), u16> {
-    let mut response = serve_blob(host, fi, url.clone(), range).await;
-    // Other 503s (auth or storage outages) answer at once; a ranged read is of
-    // a video, which has no built variant.
-    let retries = if range.is_none() && built_variant(url.path()).is_some() {
-        BUSY_RETRIES
-    } else {
-        0
-    };
-    for _ in 0..retries {
-        if !matches!(response, Err(503)) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        response = serve_blob(host, fi, url.clone(), range).await;
-    }
-    match (response, fallback(&url)) {
+    match (
+        serve_blob(host, fi, url.clone(), range).await,
+        fallback(&url),
+    ) {
         (Err(404), Some(other)) => Ok((other.clone(), serve_blob(host, fi, other, range).await?)),
         (response, _) => Ok((url, response?)),
     }
@@ -2511,7 +2498,8 @@ async fn fetch_media_bounded(
     }
 }
 
-/// One freshly signed upstream GET; only a 200 or 206 is returned.
+/// A freshly signed upstream GET, repeated while the relay builds the variant
+/// `url` names; only a 200 or 206 is returned.
 async fn send_media(
     host: &IdentityHost,
     fi: Option<&FederatedIdentity>,
@@ -2519,23 +2507,29 @@ async fn send_media(
     url: Url,
     range: Option<&str>,
 ) -> std::result::Result<reqwest::Response, u16> {
-    let auth = blossom_auth(host, &url, "get", "Get buzz-media", Vec::new())
-        .await
-        .map_err(|_| 401u16)?;
-    let mut request = client()
-        .map_err(|_| 502u16)?
-        .get(url)
-        // Match the broker's whole-media deadline; large documents may take minutes.
-        .timeout(Duration::from_secs(600))
-        .header("Authorization", auth);
-    if let Some(range) = range {
-        request = request.header("Range", range);
-    }
-    admit(host, fi, assertion).await.map_err(|_| 401u16)?;
-    if let Some(header) = assertion.and_then(Authorization::header) {
-        request = request.header(HEADER, header);
-    }
-    let upstream = request.send().await.map_err(|_| 502u16)?;
+    let url = &url;
+    let send = move || async move {
+        let auth = blossom_auth(host, url, "get", "Get buzz-media", Vec::new())
+            .await
+            .map_err(|_| 401u16)?;
+        let mut request = client()
+            .map_err(|_| 502u16)?
+            .get(url.clone())
+            // Match the broker's whole-media deadline; large documents may take minutes.
+            .timeout(Duration::from_secs(600))
+            .header("Authorization", auth);
+        if let Some(range) = range {
+            request = request.header("Range", range);
+        }
+        admit(host, fi, assertion).await.map_err(|_| 401u16)?;
+        if let Some(header) = assertion.and_then(Authorization::header) {
+            request = request.header(HEADER, header);
+        }
+        request.send().await.map_err(|_| 502u16)
+    };
+    // A ranged read is of a video, which has no built variant.
+    let variant = range.is_none() && built_variant(url.path()).is_some();
+    let upstream = while_building(variant, send).await?;
     let status = upstream.status().as_u16();
     if status == 401 {
         if let (Some(fi), Some(assertion)) = (
@@ -2547,6 +2541,28 @@ async fn send_media(
     }
     if !matches!(status, 200 | 206) {
         return Err(status);
+    }
+    Ok(upstream)
+}
+
+/// `send`'s response, sent again a second later while it says a `variant` is
+/// still building. Only a build sends Retry-After; other 503s (auth or storage
+/// outages) answer at once.
+async fn while_building<F>(
+    variant: bool,
+    send: impl Fn() -> F,
+) -> std::result::Result<reqwest::Response, u16>
+where
+    F: std::future::Future<Output = std::result::Result<reqwest::Response, u16>>,
+{
+    let mut upstream = send().await?;
+    let retries = if variant { BUSY_RETRIES } else { 0 };
+    for _ in 0..retries {
+        if upstream.status() != 503 || !upstream.headers().contains_key("retry-after") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        upstream = send().await?;
     }
     Ok(upstream)
 }

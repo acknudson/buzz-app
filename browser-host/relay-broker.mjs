@@ -2942,12 +2942,15 @@ export function relayBrokerPlugin({
               signal: mediaDeadline,
             };
             let upstream = await fetchUpstream(target, init);
-            // Other 503s (auth or storage outages) answer at once; a ranged
-            // read is of a video, which has no built variant.
-            const building = !range && builtVariant(target.pathname);
+            // A ranged read is of a video, which has no built variant. Only a
+            // build sends Retry-After; other 503s (auth or storage outages)
+            // answer at once.
+            const variant = !range && builtVariant(target.pathname);
+            const building = () =>
+              upstream.status === 503 && upstream.headers.has("retry-after");
             for (
               let retry = 0;
-              building && upstream.status === 503 && retry < BUSY_RETRIES;
+              variant && building() && retry < BUSY_RETRIES;
               retry++
             ) {
               await upstream.body?.cancel();
