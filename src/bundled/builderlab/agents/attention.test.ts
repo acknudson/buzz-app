@@ -20,7 +20,19 @@ const row = (slug: string, value: unknown, schema = SCHEMA) => ({
   value_json: JSON.stringify({ schema, slug, value }),
 });
 
-it("reads Builderlab's attention, leaving out objects that fail their checks", () => {
+const skip = (slug: string, value: unknown, problem: string) => ({
+  slug,
+  value,
+  modifiedAt: 0,
+  problem,
+});
+
+it("reads Builderlab's attention, keeping objects that fail their checks as skipped", () => {
+  const { interval_secs: _, ...rest } = timer;
+  const calendar = {
+    ...rest,
+    schedule: { time: "09:00", time_zone: "America/New_York" },
+  };
   expect(
     hostedAttention({
       shown: true,
@@ -39,6 +51,8 @@ it("reads Builderlab's attention, leaving out objects that fail their checks", (
         { slug: "watch/broken", schema: SCHEMA, value_json: "{" },
         // A schema this app doesn't know, e.g. a later calendar timer.
         row("watch/calendar", timer, "agent-attention/v2"),
+        // A calendar timer under v1, which the relay reader skips too.
+        row("watch/v1-calendar", calendar),
         // The two schemas must agree.
         { ...row("watch/mismatch", timer), schema: "agent-attention/v2" },
         // The record must name the row's slug.
@@ -61,12 +75,85 @@ it("reads Builderlab's attention, leaving out objects that fail their checks", (
       },
       "watch/daily": { slug: "watch/daily", value: timer, modifiedAt: 0 },
     },
+    skipped: {
+      "watch/bad": {
+        ...skip("watch/bad", { type: "nope" }, ""),
+        problem: expect.any(String),
+      },
+      "watch/broken": skip("watch/broken", "{", "Record content is not JSON"),
+      "watch/calendar": skip(
+        "watch/calendar",
+        timer,
+        "Unknown schema agent-attention/v2",
+      ),
+      "watch/v1-calendar": skip(
+        "watch/v1-calendar",
+        calendar,
+        "Calendar timers are not part of agent-attention/v1",
+      ),
+      "watch/mismatch": skip(
+        "watch/mismatch",
+        timer,
+        "Record schema does not match its row",
+      ),
+      "watch/elsewhere": skip(
+        "watch/elsewhere",
+        timer,
+        "Record identity does not match its slug",
+      ),
+      "watch/bare": skip(
+        "watch/bare",
+        JSON.stringify(timer),
+        "Record identity does not match its slug",
+      ),
+    },
     timers: {
       "watch/daily": {
         armedAt: 1_767_225_600,
         nextDue: 1_767_398_400,
         used: 2,
       },
+    },
+  });
+});
+
+it("shows only the schedule of a timer Builderlab gives no deadline for", () => {
+  const timed = (status: unknown) => {
+    const result = hostedAttention({
+      shown: true,
+      objects: [
+        row("interest/digest", interest),
+        { ...row("watch/daily", timer), timer_status: status },
+      ],
+    });
+    return result.shown ? Object.keys(result.timers) : [];
+  };
+  expect(timed({ used: "1", next_due_at: "1767398400000" })).toEqual([
+    "watch/daily",
+  ]);
+  for (const status of [
+    undefined,
+    { used: "1" },
+    { used: "1", next_due_at: null },
+    { used: "1", next_due_at: "" },
+  ])
+    expect(timed(status)).toEqual([]);
+});
+
+it("skips the watches of an Interest it skips, so they are not strays", () => {
+  const result = hostedAttention({
+    shown: true,
+    objects: [
+      row("interest/digest", interest, "agent-attention/v2"),
+      row("watch/daily", timer),
+    ],
+  });
+  expect(result).toMatchObject({
+    shown: true,
+    attention: {},
+    skipped: {
+      "interest/digest": { problem: "Unknown schema agent-attention/v2" },
+      "watch/daily": { problem: "Its Interest interest/digest is skipped" },
     },
   });
 });

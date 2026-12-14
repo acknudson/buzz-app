@@ -117,7 +117,7 @@ const checked = (check: () => string | undefined) => {
 
 /** Why `value` has no `agent-attention/v1` form, or undefined: v1 defines
  * interval timers only, so a calendar timer needs a later schema. */
-const unstorable = (value: unknown) =>
+export const unstorable = (value: unknown) =>
   value &&
   typeof value === "object" &&
   (value as { type?: unknown }).type === "timer" &&

@@ -671,21 +671,29 @@ export function createAgentClient(
       );
     },
     /** The agent's attention in its community, as Builderlab holds and runs
-     * it; whether to show it to this owner is Builderlab's answer. */
+     * it; whether to show it to this owner is Builderlab's answer, and so is
+     * a refusal of this account. */
     async attention(
       agent: Pick<RemoteAgent, "id">,
       community: string,
       signal: AbortSignal,
     ): Promise<HostedAttention> {
-      const result = await readRequest(
-        "get-agent-attention",
-        {
-          agent_id: agent.id,
-          // Beekeeper keys attention by the community's host.
-          community: communityHost(community),
-        },
-        signal,
-      );
+      let result: Record<string, unknown>;
+      try {
+        result = await readRequest(
+          "get-agent-attention",
+          {
+            agent_id: agent.id,
+            // Beekeeper keys attention by the community's host.
+            community: communityHost(community),
+          },
+          signal,
+        );
+      } catch (error) {
+        const status = (error as { status?: unknown } | null)?.status;
+        if (status === 401 || status === 403) return { shown: false };
+        throw error;
+      }
       return hostedAttention(result);
     },
     /** Stops the agent's turn in one conversation. False when nothing there

@@ -450,7 +450,7 @@ function createAttentionComponents({
     session?: RelaySession | undefined;
     returnFocus: React.RefObject<HTMLElement | null>;
   }) {
-    const read = useHostedRead(hosted, agent.pubkey);
+    const read = useHostedRead(hosted, agent);
     const result = read?.result;
     const failure =
       read?.error === undefined
@@ -458,6 +458,11 @@ function createAttentionComponents({
         : read.error instanceof Error
           ? read.error.message
           : String(read.error);
+    const retry = failure && !read?.loading && (
+      <Button {...button} type="button" onClick={() => hosted.reload(agent)}>
+        Retry
+      </Button>
+    );
     // Its provider runs it, so it shows as an agent here whose watches and
     // timers wake it.
     const shown = React.useMemo(
@@ -467,7 +472,7 @@ function createAttentionComponents({
               ...agent,
               attention: result.attention,
               timers: result.timers,
-              skipped: {},
+              skipped: result.skipped ?? {},
               attentionEnabled: true,
             }
           : undefined,
@@ -477,6 +482,7 @@ function createAttentionComponents({
       return (
         <>
           {problem(failure)}
+          {retry}
           <AgentPanel
             agent={shown}
             channels={channels}
@@ -491,13 +497,7 @@ function createAttentionComponents({
       return (
         <div className="attention-agent">
           {problem(failure)}
-          <Button
-            {...button}
-            type="button"
-            onClick={() => hosted.reload(agent.pubkey)}
-          >
-            Retry
-          </Button>
+          {retry}
         </div>
       );
     return (

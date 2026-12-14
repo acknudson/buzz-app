@@ -613,14 +613,17 @@ export function createWatchComponents({
                   )}
               </div>
             </details>
-            <WatchActivity
-              history={history}
-              label={rowName}
-              session={session}
-              scope={scope}
-              command={command}
-              messages={watch.type === "event"}
-            />
+            {/* A hosted agent's provider keeps no activity history to show. */}
+            {!readOnly && (
+              <WatchActivity
+                history={history}
+                label={rowName}
+                session={session}
+                scope={scope}
+                command={command}
+                messages={watch.type === "event"}
+              />
+            )}
           </div>
         </ActivityExpansion>
       </li>

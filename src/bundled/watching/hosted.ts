@@ -1,55 +1,89 @@
 import * as React from "react";
 import type { Context } from "../../plugins/author";
 
-type Read = NonNullable<ReturnType<Context["agents"]["hostedAttention"]>>;
-export type HostedAttention = Awaited<ReturnType<Read>>;
+type Source = NonNullable<ReturnType<Context["agents"]["hostedAttention"]>>;
+export type HostedAttention = Awaited<ReturnType<Source["read"]>>;
 export type HostedRead = Readonly<{
   /** The last answer, kept through a failed read after it. */
   result?: HostedAttention;
   error?: unknown;
   loading: boolean;
 }>;
+type Entry = HostedRead & { at: number; controller?: AbortController };
+/** The membership of the hosted agent a read is for. */
+type Member = Readonly<{ key: string }>;
 
 /** How old a hosted agent's attention may be before it is read again. */
 const FRESH_MS = 60_000;
 
-/** Hosted agents' attention as their providers showed it, by pubkey. The tab
- * shows only while its provider shows attention to this owner, so asking
- * whether it shows reads a hosted agent's when first asked, and again when
- * asked after it is a minute old. Retry reads it again. */
+/** Hosted agents' attention as their providers showed it. Each answer is
+ * kept under the read's own key, which names the provider's session and the
+ * agent's community, so one is never shown for another account or community.
+ * The tab shows only while its provider shows attention to this owner, so
+ * asking whether it shows reads a hosted agent's when first asked, and again
+ * when asked after it is a minute old. Retry reads it again. */
 export function createHostedAttention(agents: Context["agents"]) {
-  const reads = new Map<
-    string,
-    HostedRead & { at: number; controller?: AbortController }
-  >();
+  const reads = new Map<string, Entry>();
+  // The key each agent was last read under, to drop its answer when it changes.
+  const keys = new Map<string, string>();
   const listeners = new Set<() => void>();
+  let disposed = false;
   const notify = () => {
     for (const listener of listeners) listener();
   };
-  function load(pubkey: string) {
-    const read = agents.hostedAttention(pubkey);
-    const prior = reads.get(pubkey);
-    if (!read || prior?.loading) return;
+  function forget(key: string) {
+    reads.get(key)?.controller?.abort();
+    reads.delete(key);
+  }
+  function sourceOf(agent: Member): Source | undefined {
+    const source = disposed ? undefined : agents.hostedAttention(agent.key);
+    const prior = keys.get(agent.key);
+    if (prior !== source?.key) {
+      if (prior !== undefined) forget(prior);
+      if (source) keys.set(agent.key, source.key);
+      else keys.delete(agent.key);
+    }
+    return source;
+  }
+  function load(source: Source, restart = false) {
+    const { key } = source;
+    const prior = reads.get(key);
+    if (disposed || (prior?.loading && !restart)) return;
+    prior?.controller?.abort();
     const controller = new AbortController();
     const settle = (next: HostedRead) => {
-      if (reads.get(pubkey)?.controller !== controller) return;
-      reads.set(pubkey, { ...next, at: Date.now() });
+      if (disposed || reads.get(key)?.controller !== controller) return;
+      reads.set(key, { ...next, at: Date.now() });
       notify();
     };
-    reads.set(pubkey, { ...prior, loading: true, at: Date.now(), controller });
+    const kept = prior?.result;
+    reads.set(key, {
+      ...(kept && { result: kept }),
+      loading: true,
+      at: Date.now(),
+      controller,
+    });
     notify();
-    read(controller.signal).then(
+    // A provider may throw before it returns a promise.
+    new Promise<HostedAttention>((resolve) =>
+      resolve(source.read(controller.signal)),
+    ).then(
       (result) => settle({ result, loading: false }),
       (error: unknown) => {
-        const kept = reads.get(pubkey)?.result;
-        settle({ ...(kept && { result: kept }), error, loading: false });
+        const result = reads.get(key)?.result;
+        settle({ ...(result && { result }), error, loading: false });
       },
     );
   }
-  function current(pubkey: string): HostedRead | undefined {
-    const read = reads.get(pubkey);
+  function current(agent: Member): HostedRead | undefined {
+    const source = sourceOf(agent);
+    if (!source) return undefined;
+    const read = reads.get(source.key);
     if (!read || (!read.loading && Date.now() - read.at >= FRESH_MS))
-      queueMicrotask(() => load(pubkey));
+      queueMicrotask(() => {
+        const now = sourceOf(agent);
+        if (now?.key === source.key) load(now);
+      });
     return read;
   }
   const subscribe = (listener: () => void) => {
@@ -59,17 +93,21 @@ export function createHostedAttention(agents: Context["agents"]) {
   return {
     subscribe,
     /** Whether its provider showed attention for the hosted agent. */
-    shown: (pubkey: string) =>
-      !!agents.hostedAttention(pubkey) &&
-      current(pubkey)?.result?.shown === true,
-    /** Reads it again now, as Retry does. */
-    reload: (pubkey: string) => {
-      reads.get(pubkey)?.controller?.abort();
-      reads.delete(pubkey);
-      load(pubkey);
+    shown: (agent: Member) => current(agent)?.result?.shown === true,
+    /** Reads it again now, as Retry does; what it showed stays until then. */
+    reload(agent: Member) {
+      const source = sourceOf(agent);
+      if (source) load(source, true);
     },
     /** The hosted agent's read; one unread or a minute old is read again. */
     current,
+    /** Stops reads in flight and any to come. */
+    dispose() {
+      disposed = true;
+      for (const read of reads.values()) read.controller?.abort();
+      reads.clear();
+      keys.clear();
+    },
   };
 }
 
@@ -77,11 +115,11 @@ export type HostedAttentionStore = ReturnType<typeof createHostedAttention>;
 
 export function useHostedRead(
   hosted: HostedAttentionStore,
-  pubkey: string,
+  agent: Member,
 ): HostedRead | undefined {
   return React.useSyncExternalStore(
     hosted.subscribe,
-    () => hosted.current(pubkey),
-    () => hosted.current(pubkey),
+    () => hosted.current(agent),
+    () => hosted.current(agent),
   );
 }

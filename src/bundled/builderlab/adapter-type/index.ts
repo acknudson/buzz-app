@@ -237,10 +237,26 @@ export function builderlabType(
       },
       // Read when Attention asks; never starts sign-in, so a signed-out
       // owner sees no remote attention until they sign in.
-      attention: ({ pubkey, community, signal }) =>
-        pinned(signal, async (signal) =>
-          client.attention(await resolve(pubkey, signal), community, signal),
-        ),
+      attention: {
+        read: ({ pubkey, community, signal }) =>
+          pinned(signal, async (signal) =>
+            client.attention(await resolve(pubkey, signal), community, signal),
+          ),
+        // One sign-in of one account on one server; none when signed out.
+        session: () => {
+          try {
+            const { account, revision } = session.credential();
+            return JSON.stringify([
+              sessionTarget(session),
+              account.subject,
+              revision,
+            ]);
+          } catch {
+            return undefined;
+          }
+        },
+        subscribe: (listener) => session.subscribe(listener),
+      },
       remove: ({ pubkey, signal }) =>
         pinned(signal, async (signal) => {
           await session.ensureSignedIn(signal);
