@@ -292,18 +292,26 @@ export function useLiveConversationActivity(
       threadRootId,
       includeThreads,
     );
-    const responding = agents.filter(
-      (agent) =>
-        !isWaitingStep(
-          activeWorkLabel(uncovered?.get(agent)) ?? details.get(agent)?.label,
-        ),
-    );
-    return JSON.stringify([agents, responding]);
+    const working = (agent: string) =>
+      !isWaitingStep(
+        activeWorkLabel(uncovered?.get(agent)) ?? details.get(agent)?.label,
+      );
+    const responding = agents.filter(working);
+    // Working agents whose work a live bubble on the latest message shows in
+    // place of the cue.
+    const joined = [...details.keys()]
+      .filter((agent) => !agents.includes(agent) && working(agent))
+      .sort();
+    return JSON.stringify([agents, responding, joined]);
   };
   const key = useSyncExternalStore(subscribe, getKey, getKey);
   return useMemo(() => {
-    const [agents, responding] = JSON.parse(key) as [string[], string[]];
-    return { agents, responding };
+    const [agents, responding, joined] = JSON.parse(key) as [
+      string[],
+      string[],
+      string[],
+    ];
+    return { agents, responding, joined };
   }, [key]);
 }
 

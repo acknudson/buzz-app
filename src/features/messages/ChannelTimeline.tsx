@@ -968,7 +968,11 @@ function Timeline({
   const cueMessageId = latestConversationMessage(rows)?.id;
   // The composer's working status follows the same latest message as the cue.
   useLatestMessageName(queries, channelId, undefined, cueMessageId);
-  const { agents: liveAgents, responding } = useLiveConversationActivity(
+  const {
+    agents: liveAgents,
+    responding,
+    joined,
+  } = useLiveConversationActivity(
     queries,
     channelId,
     undefined,
@@ -1035,9 +1039,13 @@ function Timeline({
       (id) => id !== focusedMessageId && !pinnedIds.has(id),
     ),
   );
+  // The cue's agent, or one whose live bubble joins its own latest message:
+  // in compact rows that bubble hides its portrait, so the group's shows.
   const responseAvatars = responseAvatarAnchors(
     rows,
-    responding.includes(liveAgents[0] ?? "") ? liveAgents[0] : undefined,
+    responding.includes(liveAgents[0] ?? "")
+      ? liveAgents[0]
+      : joined.find((agent) => agent === lastPublicMessage?.authorId),
     (previous, current) =>
       !foldedActivity.has(previous.id) &&
       continuesMessageGroup(previous, current),

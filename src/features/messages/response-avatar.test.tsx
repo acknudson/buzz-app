@@ -392,13 +392,16 @@ it("plays the visible compact retry portrait after a folded public failure", asy
         },
       ],
     });
-    // The latest bubble owns the cue. An older bubble leaves it on the reply group.
+    // The latest bubble owns the cue, and hides its portrait in compact rows,
+    // so the reply group's portrait plays.
     expect(
       view.container.querySelector(
         "[data-conversation-activity] [data-agent-response-preview]",
       ),
     ).toBeNull();
-    expect(loads).toHaveLength(0);
+    await waitFor(() => expect(animations()).toHaveLength(1));
+    expect(animations()[0]?.closest("[data-message-id]")).toBe(first);
+    // An older bubble leaves the cue on the reply group.
     view.rerender(timeline("first-retry"));
     expect(
       view.container.querySelector(

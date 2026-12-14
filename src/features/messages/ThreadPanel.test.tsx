@@ -52,7 +52,11 @@ vi.mock("./TypingIndicator", () => ({
     <div data-thread-response-cue="" data-previous-author={previousAuthor} />
   ),
   useLiveConversationAgents: () => [],
-  useLiveConversationActivity: vi.fn(() => ({ agents: [], responding: [] })),
+  useLiveConversationActivity: vi.fn(() => ({
+    agents: [],
+    responding: [],
+    joined: [],
+  })),
 }));
 vi.mock("../relay/react", () => {
   const profiles = new Map();
@@ -349,6 +353,7 @@ it("keeps the responding avatar on the cue until its message is visible", () => 
   vi.mocked(useLiveConversationActivity).mockReturnValue({
     agents: [row.authorId],
     responding: [row.authorId],
+    joined: [],
   });
   try {
     h.render();
@@ -382,6 +387,7 @@ it("keeps the responding avatar on the cue until its message is visible", () => 
     vi.mocked(useLiveConversationActivity).mockReturnValue({
       agents: [],
       responding: [],
+      joined: [],
     });
     h.render();
     expect(shownChild()).not.toHaveAttribute("data-response-avatar");
@@ -389,6 +395,7 @@ it("keeps the responding avatar on the cue until its message is visible", () => 
     vi.mocked(useLiveConversationActivity).mockReturnValue({
       agents: [],
       responding: [],
+      joined: [],
     });
     h.unmount();
   }
