@@ -62,7 +62,7 @@ html[data-keyboard-navigation] .input:focus-visible:not([aria-disabled]) {
   font: inherit;
   line-height: inherit;
 }
-.token img:where(:not([data-avatar-shape] img, .inline-chip img)) {
+.token img:where(:not([data-avatar-shape] img, [class~="inline-chip"] img)) {
   display: inline-block;
   width: var(--size-emoji-inline);
   height: var(--size-emoji-inline);
@@ -76,7 +76,7 @@ html[data-keyboard-navigation] .input:focus-visible:not([aria-disabled]) {
 /* Size emoji tokens only: ProseMirror adds an img separator after a trailing token. */
 .input[data-single-emoji]
   .token
-  img:where(:not([data-avatar-shape] img, .inline-chip img)) {
+  img:where(:not([data-avatar-shape] img, [class~="inline-chip"] img)) {
   vertical-align: top;
   width: var(--size-emoji-display);
   height: var(--size-emoji-display);
@@ -98,7 +98,7 @@ html[data-keyboard-navigation] .input:focus-visible:not([aria-disabled]) {
 }
 .input[data-emoji-images-only]
   .token
-  img:where(:not([data-avatar-shape] img, .inline-chip img)) {
+  img:where(:not([data-avatar-shape] img, [class~="inline-chip"] img)) {
   vertical-align: bottom;
   margin-top: calc(var(--text-body-sm) - var(--size-emoji-display));
 }
