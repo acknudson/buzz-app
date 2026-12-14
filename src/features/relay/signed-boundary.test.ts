@@ -2,7 +2,7 @@
 
 import { assert, afterEach, expect, it, vi } from "vitest";
 import { connectSignedTransport } from "./transport";
-import { API_ACTIVE_LIMIT, ApiCapacity, ApiPaused } from "./http-admission";
+import { ApiCapacity, ApiPaused } from "./http-admission";
 import { PublishRejected } from "./outbox";
 import { hostSigner, signed } from "./testing";
 const tick = async () => {
@@ -50,7 +50,7 @@ it("host requests start together without an admission timer", async () => {
   await Promise.all(p);
 });
 
-it("work queued for dispatch cannot bypass a newly learned shared cooldown; refused publication is unsent and manual retry preserves the signed message", async () => {
+it("a learned shared cooldown refuses later work as unsent, and a manual retry resends the signed message", async () => {
   vi.useFakeTimers();
   const host = heldHost();
   const event = signed(host.signer.key, {
@@ -71,60 +71,22 @@ it("work queued for dispatch cannot bypass a newly learned shared cooldown; refu
     "relay",
   );
   assert.exists(t.writer);
-  const paused = t.query([{ kinds: [0], limit: 1 }]).catch((error) => error);
-  const active = Array.from({ length: API_ACTIVE_LIMIT - 1 }, () =>
-    t.query([{ kinds: [0], limit: 1 }]),
+  expect(
+    await t.query([{ kinds: [0], limit: 1 }]).catch((error) => error),
+  ).toMatchObject({ status: 429, retryAfterMs: expect.any(Number) });
+  await expect(t.query([{ kinds: [0], limit: 2 }])).rejects.toBeInstanceOf(
+    ApiPaused,
   );
-  const queuedRead = t.query([{ kinds: [0], limit: 2 }]);
-  const queuedPublish = t.writer.publish(event, new AbortController().signal);
-  const readRejected = expect(queuedRead).rejects.toBeInstanceOf(ApiPaused);
-  const publishRejected =
-    expect(queuedPublish).rejects.toBeInstanceOf(PublishRejected);
-  await tick();
-  expect(await paused).toMatchObject({
-    status: 429,
-    retryAfterMs: expect.any(Number),
-  });
-  await readRejected;
-  await publishRejected;
-  host.release();
-  await Promise.all(active);
-  expect(host.request).toHaveBeenCalledTimes(API_ACTIVE_LIMIT);
+  await expect(
+    t.writer.publish(event, new AbortController().signal),
+  ).rejects.toBeInstanceOf(PublishRejected);
+  expect(host.request).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(60000);
-  expect(host.request).toHaveBeenCalledTimes(API_ACTIVE_LIMIT); // No automatic resend.
-  await t.writer.publish(event, new AbortController().signal);
-  expect(host.request).toHaveBeenCalledTimes(API_ACTIVE_LIMIT + 1);
-  expect(host.bodies.at(-1)).toBe(JSON.stringify(event));
-});
-
-it("cancelled while queued for dispatch never reaches the host or blocks the next signed read", async () => {
-  vi.useFakeTimers();
-  const host = heldHost();
-  const t = await connectSignedTransport(
-    host.signer,
-    "https://cancel-sign.test",
-    "relay",
-  );
-  const active = Array.from({ length: API_ACTIVE_LIMIT }, () =>
-    t.query([{ kinds: [0], limit: 1 }]),
-  );
-  await tick();
-  expect(host.request).toHaveBeenCalledTimes(API_ACTIVE_LIMIT);
-  const controller = new AbortController();
-  const cancelled = t.query([{ kinds: [0], limit: 2 }], controller.signal);
-  const rejected = expect(cancelled).rejects.toMatchObject({
-    name: "AbortError",
-  });
-  await tick();
-  controller.abort();
-  await rejected;
+  expect(host.request).toHaveBeenCalledTimes(1); // No automatic resend.
   host.release();
-  await Promise.all(active);
-  expect(host.request).toHaveBeenCalledTimes(API_ACTIVE_LIMIT);
-  await t.query([{ kinds: [0], limit: 3 }]);
-  expect(host.request).toHaveBeenCalledTimes(API_ACTIVE_LIMIT + 1);
-  expect(host.bodies.at(-1)).toBe(JSON.stringify([{ kinds: [0], limit: 3 }]));
-  expect(vi.getTimerCount()).toBe(0);
+  await t.writer.publish(event, new AbortController().signal);
+  expect(host.request).toHaveBeenCalledTimes(2);
+  expect(host.bodies.at(-1)).toBe(JSON.stringify(event));
 });
 
 it("host request ownership is bounded across signed constructor recreation", async () => {
@@ -142,26 +104,21 @@ it("host request ownership is bounded across signed constructor recreation", asy
       .catch((error) => error),
   );
   await tick();
-  expect(host.request).toHaveBeenCalledTimes(API_ACTIVE_LIMIT);
+  expect(host.request).toHaveBeenCalledTimes(128);
   const replacement = await connectSignedTransport(
     { ...host.signer },
     "https://bounded-sign.test/",
     "relay",
   );
+  // In-flight host requests cannot be aborted, so they keep their slots
+  // until they settle.
+  controller.abort();
+  await tick();
   await expect(
     replacement.query([{ kinds: [0], limit: 129 }]),
   ).rejects.toBeInstanceOf(ApiCapacity);
-  controller.abort();
-  await tick();
-  // Queued work releases its ownership; in-flight host requests keep their
-  // slots until they settle.
-  const next = replacement.query([{ kinds: [0], limit: 1 }]);
-  await tick();
-  expect(host.request).toHaveBeenCalledTimes(API_ACTIVE_LIMIT);
   host.release();
-  await next;
-  expect(host.request).toHaveBeenCalledTimes(API_ACTIVE_LIMIT + 1);
-  // Queued reads never reached the host; the in-flight ones settled through it.
-  const queued = (await Promise.all(reads)).slice(API_ACTIVE_LIMIT);
-  expect(queued.every((error) => error.name === "AbortError")).toBe(true);
+  await Promise.all(reads);
+  await replacement.query([{ kinds: [0], limit: 1 }]);
+  expect(host.request).toHaveBeenCalledTimes(129);
 });

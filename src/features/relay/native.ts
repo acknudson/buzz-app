@@ -623,7 +623,6 @@ export async function connectNativeTransport(
                     signal,
                   ),
                 signal,
-                "background",
                 activityFailure,
               );
             },
@@ -632,15 +631,13 @@ export async function connectNativeTransport(
       : {}),
     ...(artifactSummaryCapability(info)
       ? {
-          artifactSummaries: createArtifactSummaryReader(
-            (filter, signal, priority) =>
-              admitSignedRequest(
-                origin,
-                transport.viewer,
-                () => nativeRelayRequest(origin, "/query", [filter], signal),
-                signal,
-                priority,
-              ),
+          artifactSummaries: createArtifactSummaryReader((filter, signal) =>
+            admitSignedRequest(
+              origin,
+              transport.viewer,
+              () => nativeRelayRequest(origin, "/query", [filter], signal),
+              signal,
+            ),
           ),
         }
       : {}),
@@ -653,7 +650,6 @@ export async function connectNativeTransport(
                 transport.viewer,
                 () => nativeRelayRequest(origin, "/query", [filter]),
                 signal,
-                "background",
                 artifactIncrementalFailure,
               ),
           ),
@@ -1090,7 +1086,6 @@ export async function connectNativeTransport(
             return nativeResponse(result);
           },
           signal,
-          "foreground",
           readStateRefusal,
         );
         signal.throwIfAborted();
@@ -1133,7 +1128,6 @@ export async function connectNativeTransport(
             return nativeResponse(result);
           },
           signal,
-          "foreground",
           readStateRefusal,
         );
         signal.throwIfAborted();
@@ -1142,7 +1136,7 @@ export async function connectNativeTransport(
     },
     ...(readCommunity
       ? {
-          async readStateSnapshot(signal: AbortSignal, _requestId, priority) {
+          async readStateSnapshot(signal: AbortSignal) {
             const response = await admitSignedRequest(
               origin,
               transport.viewer,
@@ -1153,7 +1147,6 @@ export async function connectNativeTransport(
                   readSnapshotFilter(transport.viewer),
                 ),
               signal,
-              priority,
             );
             signal.throwIfAborted();
             if (!response.ok)

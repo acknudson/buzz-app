@@ -1400,19 +1400,13 @@ it("shows a read view's window, then reads older pages for the parent of a loade
     }),
   );
   // The window shows, and stays ready, while the page that holds the parent
-  // is read behind it at background priority.
+  // is read behind it.
   expect(
     statuses
       .slice(statuses.indexOf("ready 10"))
       .filter((status) => !status.startsWith("ready")),
   ).toEqual([]);
   expect(windows(h.requests.slice(before))).toEqual([10, 50]);
-  expect(
-    h.fetcher.mock.calls
-      .filter(([, sent]) => String(sent?.body).includes("thread_window"))
-      .map(([, sent]) => new Headers(sent?.headers).get("X-Buzz-Read-Priority"))
-      .slice(-2),
-  ).toEqual(["foreground", "background"]);
   expect(view.snapshot().replies.map((row) => row.id)).toContain(parent.id);
   view.dispose();
 });
@@ -1855,14 +1849,6 @@ it("reads a page a person asks for in place of a read view's read for a missing 
   release();
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(windows(h.requests)).toEqual([10, 50, 50]);
-  const sent = h.fetcher.mock.calls
-    .map(([, sent]) => sent)
-    .filter((sent) => String(sent?.body).includes("thread_window"));
-  expect(
-    sent
-      .map((sent) => new Headers(sent?.headers).get("X-Buzz-Read-Priority"))
-      .slice(-2),
-  ).toEqual(["background", "foreground"]);
   // The page was read from the cursor the read for the parent had: the
   // oldest reply of the first window.
   const cursors = h.requests

@@ -100,7 +100,7 @@ it("publishes the unchanged signed event bytes through the host's /events reques
     controller.signal,
   );
 });
-it("sends a message while task artifacts wait for native HTTP capacity", async () => {
+it("sends a message while task artifact publications are outstanding", async () => {
   const started: string[] = [];
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
@@ -130,13 +130,9 @@ it("sends a message while task artifacts wait for native HTTP capacity", async (
       tags: [["h", "c"]],
     });
     await writer.publish(chat, signal);
-    expect(started).toEqual([
-      ...artifacts.slice(0, 4).map((event) => event.id),
-      chat.id,
-    ]);
+    expect(started).toEqual([...artifacts.map((event) => event.id), chat.id]);
     release();
     await Promise.all(results);
-    expect(started.at(-1)).toBe(artifacts[4]?.id);
   } finally {
     release();
     await Promise.allSettled(results);
