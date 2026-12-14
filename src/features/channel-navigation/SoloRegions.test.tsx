@@ -2808,6 +2808,38 @@ it.each(["before", "after"] as const)(
   },
 );
 
+it("steps past a plain chat row when an onOpen-only Solo link shares its channel selection", async () => {
+  const h = fixture();
+  await h.register({
+    component: ({ ui }) => (
+      <ui.Conversation channelId="owned" onOpen={() => {}}>
+        {(c) => <c.Link label="Custom-open Owned" />}
+      </ui.Conversation>
+    ),
+  });
+  const openOwned = conversationTarget(h.scope, "owned");
+  await h.navigate(openOwned);
+  mount(h, openOwned, (children) => (
+    <nav aria-label="Subscribed channels">
+      {children}
+      <button type="button" data-channel-id="owned" aria-current="page">
+        Plain Owned
+      </button>
+      <button type="button" data-channel-id="next">
+        Next chat
+      </button>
+    </nav>
+  ));
+
+  const soloRow = screen.getByRole("button", { name: "Custom-open Owned" });
+  const plainRow = screen.getByRole("button", { name: "Plain Owned" });
+  const nextRow = screen.getByRole("button", { name: "Next chat" });
+  expect(soloRow).toHaveAttribute("aria-current", "page");
+  expect(plainRow).toHaveAttribute("aria-current", "page");
+  expect(adjacentConversation("next", false)).toBe(nextRow);
+  expect(adjacentConversation("previous", false)).toBeUndefined();
+});
+
 it.each([
   { name: "joined stream", change: {}, visible: true, writable: true },
   {

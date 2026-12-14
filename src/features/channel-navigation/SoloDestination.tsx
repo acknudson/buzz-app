@@ -204,12 +204,11 @@ export function RegionConversation(props: SoloConversationProps) {
       )}
     </>
   );
-  const sourceOwned =
-    props.onOpen !== undefined || props.selected !== undefined;
+  const sourceSelected = props.selected !== undefined;
   const state: ConversationState = {
     channel,
-    rowId: sourceOwned ? `solo-destination:${instanceId}` : undefined,
-    wholeChannel: !sourceOwned,
+    rowId: sourceSelected ? `solo-destination:${instanceId}` : undefined,
+    wholeChannel: !sourceSelected,
     selected: props.selected ?? current === channel.id,
     menu,
     open() {
