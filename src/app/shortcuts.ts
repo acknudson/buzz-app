@@ -188,7 +188,10 @@ export function registerAppShortcuts(
       protectFromScopes: true,
       allowInEditable: true,
       allowInModal: true,
-      run: reload,
+      run: () => {
+        shortcuts.notifyReload();
+        reload();
+      },
     }),
     // The whole page loads again, which restarts running agents.
     shortcuts.registerHost({
