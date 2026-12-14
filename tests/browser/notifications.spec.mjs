@@ -1,5 +1,5 @@
 import { pauseClock } from "./clock.mjs";
-import { selectCommunity } from "./navigation.mjs";
+import { communitySwitcher, selectCommunity } from "./navigation.mjs";
 import { pluginAction } from "./plugin-settings.mjs";
 import { test, expect } from "./fixture.mjs";
 import { end, open, settle } from "./timeline.mjs";
@@ -471,10 +471,17 @@ test("a community that is not selected still alerts, even for the conversation l
 });
 
 // The journey above alerts from a community that was selected earlier in the
-// run. Here the alerting community is never selected, so only the connection
-// the host opens in the background can deliver the message.
-test("a community never selected in the run alerts", async ({ page, app }) => {
+// run. Here the alerting community is not selected until its banner is clicked,
+// so only the connection the host opens in the background can deliver the message.
+test("a never-selected community alerts and its banner opens the message ready to reply", async ({
+  page,
+  app,
+}) => {
   await ready(page, app);
+  await page
+    .getByRole("button", { name: "Close Settings", exact: true })
+    .click();
+  await expect(communitySwitcher(page, "Primary")).toBeVisible();
   // Secondary's own session has asked the relay for Beta's live messages.
   await expect
     .poll(() =>
@@ -484,13 +491,25 @@ test("a community never selected in the run alerts", async ({ page, app }) => {
       ),
     )
     .toBe(true);
-  liveMessage(app, "Mention in a community never opened", {
+  const incoming = liveMessage(app, "Mention in a community never opened", {
     community: "secondary",
   });
   await expect.poll(() => systemCount(page)).toBe(1);
   expect(
     await page.evaluate(() => window.notificationEvents[0].options.body),
   ).toBe("Mention in a community never opened");
+  await page.evaluate(() => window.notificationEvents[0].onclick());
+  await expect(communitySwitcher(page, "Secondary")).toBeVisible();
+  const history = page.getByRole("region", {
+    name: "Channel message history",
+    exact: true,
+  });
+  const row = history.locator(`[data-message-id="${incoming.id}"]`);
+  await expect(row).toContainText("Mention in a community never opened");
+  await expect(row).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: "Message #Beta", exact: true }),
+  ).toBeFocused();
 });
 
 for (const kind of ["mention", "thread reply"]) {
