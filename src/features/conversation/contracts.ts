@@ -100,6 +100,16 @@ export type FileCardProps = Readonly<{
   onOpenLink(url: string): boolean;
   onPreview?: (() => void) | undefined;
   typeLabel?: string | undefined;
+  /** One more button on a card with `onPreview`, drawn before Download in
+   * the host's style, as Copy. Swap `icon` and `label` to show what it did,
+   * such as a check after copying. Buzz 1.0.18 and later; older hosts leave
+   * it out. */
+  action?: FileCardAction | undefined;
+}>;
+export type FileCardAction = Readonly<{
+  label: string;
+  icon: ReactElement;
+  onClick(): void;
 }>;
 export type AttachmentRendererProps = Readonly<{
   attachment: Attachment;

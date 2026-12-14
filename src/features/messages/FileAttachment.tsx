@@ -91,6 +91,7 @@ export function FileAttachment({
   onOpenLink,
   onPreview,
   typeLabel,
+  action: extra,
 }: Omit<FileCardProps, "source"> & { source: string | undefined }) {
   const displayName = attachment.name ?? mimeLabel(attachment.mime) ?? "File";
   const nativeSource = source ? isNativeMediaSource(source) : false;
@@ -162,6 +163,16 @@ export function FileAttachment({
               onClick={onPreview}
             />
           </div>
+          {extra && (
+            <span className={styles.fileExtraAction}>
+              <IconButton
+                aria-label={extra.label}
+                title={extra.label}
+                icon={extra.icon}
+                onClick={extra.onClick}
+              />
+            </span>
+          )}
           <span className={styles.fileDownloadAction}>
             {nativeSource ? (
               <IconButton

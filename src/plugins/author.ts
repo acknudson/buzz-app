@@ -192,6 +192,8 @@ export type {
   ComposerCaptureProps,
   AttachmentRenderer,
   AttachmentRendererProps,
+  FileCardAction,
+  FileCardProps,
   ComposerToolProps,
   ComposerTool,
   InlineContent,

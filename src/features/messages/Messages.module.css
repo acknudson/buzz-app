@@ -1655,6 +1655,10 @@ html[data-keyboard-navigation] .fileAttachment:focus-visible {
   display: flex;
   align-self: stretch;
 }
+.fileExtraAction {
+  display: flex;
+  flex: none;
+}
 .audioAttachment {
   flex-wrap: wrap;
   position: relative;

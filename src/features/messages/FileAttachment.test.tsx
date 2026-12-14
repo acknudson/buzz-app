@@ -165,9 +165,10 @@ it.each(["application/octet-stream"])(
 
 const nativeSource = `buzz-media://localhost/${encodeURIComponent(`https://relay.test/media/${"a".repeat(64)}.pdf`)}`;
 
-it("keeps preview and native download as separate keyboard actions", async () => {
+it("keeps preview, a plugin's action and native download as separate keyboard actions", async () => {
   vi.mocked(downloadNativeMedia).mockClear().mockResolvedValue(undefined);
   const preview = vi.fn();
+  const copy = vi.fn();
   render(
     <FileAttachment
       attachment={{
@@ -180,6 +181,7 @@ it("keeps preview and native download as separate keyboard actions", async () =>
       onOpenLink={() => false}
       onPreview={preview}
       typeLabel="PDF"
+      action={{ label: "Copy text", icon: <span />, onClick: copy }}
     />,
   );
   const user = userEvent.setup();
@@ -190,6 +192,11 @@ it("keeps preview and native download as separate keyboard actions", async () =>
   await user.keyboard("{Enter}");
   expect(preview).toHaveBeenCalledOnce();
   expect(downloadNativeMedia).not.toHaveBeenCalled();
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Copy text" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(copy).toHaveBeenCalledOnce();
+  expect(preview).toHaveBeenCalledOnce();
   await user.tab();
   expect(
     screen.getByRole("button", { name: "Download report.pdf" }),
