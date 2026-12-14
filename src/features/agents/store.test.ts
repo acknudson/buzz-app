@@ -961,3 +961,20 @@ it("saves a model route beside the config, so older readers run their default", 
     JSON.parse(storage.getItem(recordKey(pubkey)) as string),
   ).not.toHaveProperty("modelRoute");
 });
+
+it("keeps a move a newer Buzz started, with its staged heads and refused removals", async () => {
+  const storage = memoryStorage();
+  const attentionStaged = { "watch/once": "a".repeat(64) };
+  const attentionRefused = { "watch/once": "a".repeat(64) };
+  await writeRecord(storage, {
+    ...record,
+    attentionJoining: "channel",
+    attentionStaged,
+    attentionRefused,
+  });
+  expect(readRecords(storage)[pubkey]).toMatchObject({
+    attentionJoining: "channel",
+    attentionStaged,
+    attentionRefused,
+  });
+});

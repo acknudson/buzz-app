@@ -232,7 +232,7 @@ import type { RelaySession } from "../relay/session";
 import { replyInvocationIntents } from "../relay/messages";
 import { INVOCATION_INTENT_VERSION } from "../relay/contracts";
 import { parseSlug, type AttentionObject } from "./attention";
-import type { ClassifierAvailability } from "./attention-objects";
+import { canonical, type ClassifierAvailability } from "./attention-objects";
 import { excerpt, mentionFacts, type ClassifierContext } from "./classifier";
 import type { Decisions } from "../decisions/service";
 import {
@@ -6264,6 +6264,9 @@ export class AgentsService extends Service implements Agents {
           timers: __,
           attentionEnabled: ___,
           attentionStorage: ____,
+          attentionJoining: _____,
+          attentionStaged: ______,
+          attentionRefused: _______,
           ...rest
         } = saved;
         return { ...rest, attention: {} };
@@ -7198,6 +7201,21 @@ export class AgentsService extends Service implements Agents {
           base = early.fresh;
         }
         let next = await apply(base);
+        // A newer Buzz on this device may be moving its attention to its
+        // community: until that move switches, the community's copy may
+        // already count, so its attention takes no edits here. Run state
+        // still saves, and Leave and Delete, which clear the move, go ahead.
+        if (
+          base?.attentionJoining &&
+          base.attentionStorage !== "relay" &&
+          next?.attentionJoining &&
+          (attentionChanges(base, next).length ||
+            JSON.stringify(canonical(base.skipped ?? {})) !==
+              JSON.stringify(canonical(next.skipped ?? {})))
+        )
+          throw new Error(
+            "Its attention is moving to its community. Open the newest Buzz to finish the move, then try again.",
+          );
         // Only a change to its objects goes to the relay; run state stays
         // here, so it saves even when the relay can't be reached.
         if (
