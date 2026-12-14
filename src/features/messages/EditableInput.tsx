@@ -606,6 +606,7 @@ export function EditableInput({
     if (!document) return;
     const release = () => {
       pointing.current = false;
+      mount.current?.removeAttribute("data-pointer-selecting");
     };
     document.addEventListener("pointerup", release);
     document.addEventListener("pointercancel", release);
@@ -3856,10 +3857,15 @@ export function EditableInput({
         className={`ProseMirror ${styles.input ?? ""}`}
         onPointerDown={(event) => {
           pointing.current = true;
+          // A drag that sweeps a selection across chips keeps their artwork;
+          // a press on a chip's remove X is not a selection.
+          if (!(event.target as Element).closest?.(".inline-chip-remove"))
+            event.currentTarget.setAttribute("data-pointer-selecting", "");
           events.onPointerDown?.(event as never);
         }}
         onPointerUp={(event) => {
           pointing.current = false;
+          event.currentTarget.removeAttribute("data-pointer-selecting");
           events.onPointerUp?.(event as never);
         }}
         onFocus={(event) => {

@@ -8628,6 +8628,24 @@ it.each([undefined, "root"])(
   },
 );
 
+it("removes a mention from its own chip without leaving the draft", async () => {
+  const h = mount();
+  act(() => {
+    h.commands().insertMention(first);
+    h.commands().insertText("hello");
+  });
+  h.input().focus();
+  // The chip keeps its name; its remove button is reachable beside it.
+  expect(
+    within(h.input()).getByRole("img", { name: "Person Honey" }),
+  ).toBeVisible();
+  await h.user.click(
+    within(h.input()).getByRole("button", { name: "Remove mention Honey" }),
+  );
+  expect(h.input()).toHaveValue("hello");
+  expect(h.input()).toHaveFocus();
+});
+
 it("restores live profile avatars with one removal control per exact recipient", async () => {
   const h = mount();
   const media = vi
@@ -10081,8 +10099,14 @@ it.each([undefined, "root"])(
     expect(
       within(h.input()).getAllByRole("img", { name: "Agent Honey" }),
     ).toHaveLength(1);
+    // Nothing in the draft takes a tab stop or a tooltip; a chip's remove
+    // button is pointer-only.
     expect(
-      h.input().querySelector("button, a, [tabindex], [title]"),
+      h
+        .input()
+        .querySelector(
+          "button:not(.inline-chip-remove), a, [tabindex]:not(.inline-chip-remove), [title]",
+        ),
     ).toBeNull();
     h.retarget({ channelId: "other" });
     expect(h.input()).toHaveValue("");
