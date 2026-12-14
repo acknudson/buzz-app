@@ -18949,19 +18949,19 @@ function mountDirectoryMention(
     inviteAgents?: boolean;
   } = {},
 ) {
-  const completions: readonly Contribution<ComposerCompletion>[] = [
-    {
-      id: "mentions",
-      key: "buzz.mentions/mentions",
-      pluginId: "buzz.mentions",
-      endKeys: MENTION_END_KEYS,
-      style: "mention",
-      revision: "1",
-      title: "Mention",
-      match: ({ text, start }) => mentionQuery(text, start),
-      component: MentionCompletion,
-    },
-  ];
+  const provider: Contribution<ComposerCompletion> = {
+    id: "mentions",
+    key: "buzz.mentions/mentions",
+    pluginId: "buzz.mentions",
+    endKeys: MENTION_END_KEYS,
+    style: "mention",
+    revision: "1",
+    title: "Mention",
+    match: ({ text, start }) => mentionQuery(text, start),
+    component: MentionCompletion,
+  };
+  bundledContribution(provider);
+  const completions = [provider];
   const empty: [] = [];
   const none = { snapshot: () => empty, subscribe: () => () => {} };
   const h = mount(

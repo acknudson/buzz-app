@@ -407,7 +407,17 @@ export function useMentionChoices(
         offeredElsewhere(session, community?.joinable(), typedKey),
         fixed,
       ),
-    [session, channelId, invite, roster, selected, people, community, typedKey, fixed],
+    [
+      session,
+      channelId,
+      invite,
+      roster,
+      selected,
+      people,
+      community,
+      typedKey,
+      fixed,
+    ],
   );
   // Keys known without the directory search: members and agent choices.
   const localKeys = useCallback(() => {
