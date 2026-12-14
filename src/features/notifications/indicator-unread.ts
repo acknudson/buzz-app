@@ -28,10 +28,19 @@ function observeCommunityActivity(
     const muted = new Set(preferences.data?.muted);
     publish(
       session.unread.inbox().items.filter((item) => {
-        const visible = muted.has(item.channelId) ? item.mention : item;
+        // DMs use the direct category even for signed mentions, so their
+        // mention projection is absent. Check the existing message evidence.
+        const unread = !muted.has(item.channelId)
+          ? hasUnread(item)
+          : item.target.kind === "channel"
+            ? item.messages.some(
+                (message) =>
+                  message.mentioned &&
+                  session.unread.attention(item.channelId, message.id).unread,
+              )
+            : !!item.mention && hasUnread(item.mention);
         return (
-          !!visible &&
-          hasUnread(visible) &&
+          unread &&
           (!gates ||
             gates.allows({
               version: 1,

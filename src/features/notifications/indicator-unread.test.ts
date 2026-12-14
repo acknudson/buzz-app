@@ -380,9 +380,16 @@ it("keeps a restored muted DM out of the Dock unless it mentions you", async () 
   expect(h.project).toHaveBeenLastCalledWith(false);
   expect(activity).toHaveBeenLastCalledWith(0);
 
-  h.emit([message(h.peer, "room", "mention", 12, [["p", h.viewer.pubkey]])]);
+  const mention = message(h.peer, "room", "mention", 12, [
+    ["p", h.viewer.pubkey],
+  ]);
+  h.emit([mention]);
   vi.runOnlyPendingTimers();
   expect(activity).toHaveBeenLastCalledWith(1);
+  await h.session.unread.markMessageRead("room", mention.id);
+  expect(activity).toHaveBeenLastCalledWith(0);
+  expect(h.project).toHaveBeenLastCalledWith(false);
+  expect(h.session.unread.snapshot(target).observedCount).toBe(1);
 });
 
 it("follows the sidebar row: opening a channel clears the Dock without reading it", () => {
