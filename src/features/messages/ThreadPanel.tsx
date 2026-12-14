@@ -81,6 +81,7 @@ import {
   continuesMessageGroup,
   publicMessageNeighbor,
   ownsSurface,
+  respondingPortraitAgent,
   responseAvatarAnchors,
 } from "./message-grouping";
 import { MessageComposer, type MessageComposerProps } from "./MessageComposer";
@@ -1844,24 +1845,21 @@ function ThreadMessages({
     [loadedRows, agentPubkeys, displayedRows],
   );
   useWorkPlaces(session, channelId, rootId, workPlaces.places);
-  const { agents: liveAgents, responding } = useLiveConversationActivity(
-    session,
-    channelId,
-    rootId,
-  );
+  const liveActivity = useLiveConversationActivity(session, channelId, rootId);
   const lastMessage = publicMessageNeighbor(rows, rows.length, -1);
   const lastParent = lastMessage && tree.parents.get(lastMessage.id);
   // A compact cue keeps its portrait when the reply it would join is hidden.
-  const joinsLive =
+  const lastShown =
     !!lastMessage &&
     !lastMessage.membership &&
     lastMessage.audience !== "agents" &&
-    lastMessage.authorId === liveAgents[0] &&
     (!lastParent || expanded.has(lastParent));
+  const joinsLive =
+    lastShown && lastMessage?.authorId === liveActivity.agents[0];
   const responseAvatars = responseAvatarAnchors(
     rows,
-    joinsLive && responding.includes(lastMessage.authorId)
-      ? lastMessage.authorId
+    lastShown
+      ? respondingPortraitAgent(liveActivity, lastMessage?.authorId)
       : undefined,
     (previous, current) =>
       tree.parents.get(previous.id) === tree.parents.get(current.id) &&

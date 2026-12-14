@@ -384,6 +384,15 @@ it("keeps the responding avatar on the cue until its message is visible", () => 
     fireEvent.click(screen.getByRole("button", { name: /^View 1 reply/ }));
     expect(shownChild()).toHaveAttribute("data-response-avatar", "true");
     expect(cue).toHaveAttribute("data-previous-author", child.authorId);
+    // Its live bubble joins that reply and hides its own portrait, so the
+    // reply group's plays.
+    vi.mocked(useLiveConversationActivity).mockReturnValue({
+      agents: [],
+      responding: [],
+      joined: [child.authorId],
+    });
+    h.render();
+    expect(shownChild()).toHaveAttribute("data-response-avatar", "true");
     vi.mocked(useLiveConversationActivity).mockReturnValue({
       agents: [],
       responding: [],

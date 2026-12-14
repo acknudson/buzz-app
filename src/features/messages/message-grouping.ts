@@ -84,6 +84,22 @@ export function newestRow(
 
 /** Bubbles end a group with its avatar; compact lists start it with one. Only
  * the group joined by the current response cue can borrow its playback. */
+/** The agent whose reply group's portrait plays: the cue's responding agent,
+ * or one whose live bubble joins its own latest message, since in compact rows
+ * that bubble hides its portrait and the group's shows instead. */
+export function respondingPortraitAgent(
+  activity: {
+    agents: readonly string[];
+    responding: readonly string[];
+    joined: readonly string[];
+  },
+  lastAuthorId: string | undefined,
+): string | undefined {
+  const cue = activity.agents[0];
+  if (cue && activity.responding.includes(cue)) return cue;
+  return activity.joined.find((agent) => agent === lastAuthorId);
+}
+
 export function responseAvatarAnchors(
   rows: readonly ChannelMessage[],
   respondingAgent: string | undefined,

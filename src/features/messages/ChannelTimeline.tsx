@@ -61,6 +61,7 @@ import {
   latestConversationMessage,
   publicMessageNeighbor,
   ownsSurface,
+  respondingPortraitAgent,
   responseAvatarAnchors,
 } from "./message-grouping";
 import { calendarDay } from "../../shared/datetime";
@@ -1039,13 +1040,12 @@ function Timeline({
       (id) => id !== focusedMessageId && !pinnedIds.has(id),
     ),
   );
-  // The cue's agent, or one whose live bubble joins its own latest message:
-  // in compact rows that bubble hides its portrait, so the group's shows.
   const responseAvatars = responseAvatarAnchors(
     rows,
-    responding.includes(liveAgents[0] ?? "")
-      ? liveAgents[0]
-      : joined.find((agent) => agent === lastPublicMessage?.authorId),
+    respondingPortraitAgent(
+      { agents: liveAgents, responding, joined },
+      lastPublicMessage?.authorId,
+    ),
     (previous, current) =>
       !foldedActivity.has(previous.id) &&
       continuesMessageGroup(previous, current),
