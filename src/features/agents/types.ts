@@ -1431,7 +1431,8 @@ export type HostedAttention =
       timers: Readonly<Record<string, TimerState>>;
     }>;
 /** A read of a hosted agent's attention, good only for its `key`: the
- * provider's session and the agent's membership in its community. */
+ * provider's session, and the agent's type and membership in its community.
+ * Once any of them changes, `read` rejects with an AbortError. */
 export type HostedAttentionRead = Readonly<{
   key: string;
   read(signal?: AbortSignal): Promise<HostedAttention>;
@@ -2135,8 +2136,8 @@ export type Agents = {
    * with the agent's community connection. */
   hostedInstructions(agent: AgentKey): HostedInstructions | undefined;
   /** Reads a hosted agent's attention through its provider; undefined unless
-   * the agent is hosted here, its provider offers it and has a session. Each
-   * read stops with the agent's community connection. */
+   * the agent is hosted here and set up, its provider offers it and has a
+   * session. Each read stops with the agent's community connection. */
   hostedAttention(agent: AgentKey): HostedAttentionRead | undefined;
   /** Session controls are available only in the copy holding this agent. */
   sessionState(agent: AgentKey, place: SessionPlace): SessionState;
