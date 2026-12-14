@@ -2069,14 +2069,23 @@ it("keeps a hosted agent's Attention selected through a failed read and Retry", 
         answer = resolve;
       }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const retry = screen.getByRole("button", { name: "Retry" });
+    act(() => retry.focus());
+    fireEvent.click(retry);
     await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
     expect(selected()).toBe(true);
-    expect(screen.queryByText("Builderlab is unavailable.")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    // Retry stays, busy and focused, over the old answer while it reads.
+    const busy = screen.getByRole("button", { name: "Retry" });
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy).toBe(document.activeElement);
     expect(screen.getByRole("heading", { name: "digest" })).toBeTruthy();
     await act(async () => answer(hostedAnswer));
+    expect(screen.queryByText("Builderlab is unavailable.")).toBeNull();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    // Focus lands on the page, not the document.
+    expect(document.activeElement).toBe(
+      screen.getByRole("region", { name: "Attention" }),
+    );
     expect(selected()).toBe(true);
   } finally {
     now.mockRestore();
@@ -2143,4 +2152,32 @@ it("shows a message, not a retry, when a hosted agent's attention is too large t
   ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   expect(read).toHaveBeenCalledTimes(1);
+});
+
+it("stops asking again when a hosted provider keeps aborting its refresh", async () => {
+  const start = Date.now();
+  const now = vi.spyOn(Date, "now").mockReturnValue(start);
+  try {
+    const read = vi
+      .fn<() => Promise<unknown>>()
+      .mockResolvedValueOnce(hostedAnswer)
+      .mockRejectedValue(new DOMException("Aborted", "AbortError"));
+    const tab = registerHosted(read);
+    render(React.createElement(tab.component, { agent: hostedAgent as never }));
+    expect(await screen.findByRole("heading", { name: "digest" })).toBeTruthy();
+    now.mockReturnValue(start + 60_000);
+    tab.when(hostedAgent);
+    // One abort is asked again quietly; the next settles into an error to retry.
+    expect(
+      await screen.findByText(
+        "Reading this agent's attention was interrupted.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "digest" })).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(read).toHaveBeenCalledTimes(3);
+  } finally {
+    now.mockRestore();
+  }
 });

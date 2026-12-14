@@ -6,6 +6,7 @@ export type HostedAttention = Awaited<ReturnType<Source["read"]>>;
 export type HostedRead = Readonly<{
   /** The last answer, kept through a failed read after it. */
   result?: HostedAttention;
+  /** The last failure, kept while the next read is in flight. */
   error?: unknown;
   loading: boolean;
 }>;
@@ -30,6 +31,8 @@ export function createHostedAttention(agents: Context["agents"]) {
   // The key each agent was last read under, to drop its answer when it changes.
   const keys = new Map<string, string>();
   const listeners = new Set<() => void>();
+  // Keys already asked again after an abort, until one of their reads settles.
+  const reasked = new Set<string>();
   let disposed = false;
   const notify = () => {
     for (const listener of listeners) listener();
@@ -37,6 +40,7 @@ export function createHostedAttention(agents: Context["agents"]) {
   function forget(key: string) {
     reads.get(key)?.controller?.abort();
     reads.delete(key);
+    reasked.delete(key);
   }
   function sourceOf(agent: Member): Source | undefined {
     const source = disposed ? undefined : agents.hostedAttention(agent.key);
@@ -56,21 +60,34 @@ export function createHostedAttention(agents: Context["agents"]) {
     const controller = new AbortController();
     const settle = (next: HostedRead) => {
       if (disposed || reads.get(key)?.controller !== controller) return;
+      reasked.delete(key);
       reads.set(key, { ...next, at: Date.now() });
       notify();
     };
     const kept = prior?.result;
+    // The last failure stays through the read, so its Retry stays mounted.
+    const failed = prior?.error;
     reads.set(key, {
       ...(kept && { result: kept }),
+      ...(failed !== undefined && { error: failed }),
       loading: true,
       at: Date.now(),
       controller,
     });
     notify();
     // A handle the host made stale rejects with an AbortError: drop that read
-    // and ask the host for a fresh handle, with no error shown.
+    // and ask the host for a fresh handle, with no error shown. A second
+    // abort in a row is an error to retry, so a provider that keeps aborting
+    // is not asked again without end.
     const drop = () => {
       if (disposed || reads.get(key)?.controller !== controller) return;
+      if (reasked.has(key))
+        return settle({
+          ...(kept && { result: kept }),
+          error: new Error("Reading this agent's attention was interrupted."),
+          loading: false,
+        });
+      reasked.add(key);
       if (kept) reads.set(key, { result: kept, loading: false, at: 0 });
       else reads.delete(key);
       notify();
@@ -117,7 +134,10 @@ export function createHostedAttention(agents: Context["agents"]) {
     /** Reads it again now, as Retry does; what it showed stays until then. */
     reload(agent: Member) {
       const source = sourceOf(agent);
-      if (source) load(source, true);
+      if (source) {
+        reasked.delete(source.key);
+        load(source, true);
+      }
     },
     /** The hosted agent's read; one unread or a minute old is read again. */
     current,

@@ -459,8 +459,26 @@ function createAttentionComponents({
         : read.error instanceof Error
           ? read.error.message
           : String(read.error);
-    const retry = failure && !read?.loading && !isFinalFailure(read?.error) && (
-      <Button {...button} type="button" onClick={() => hosted.reload(agent)}>
+    const retryButton = React.useRef<HTMLButtonElement>(null);
+    const retryHadFocus = React.useRef(false);
+    // Retry stays mounted while it reads; when success removes it, focus
+    // moves to the page instead of falling to the document.
+    React.useLayoutEffect(() => {
+      if (retryButton.current)
+        retryHadFocus.current = document.activeElement === retryButton.current;
+      else if (retryHadFocus.current) {
+        retryHadFocus.current = false;
+        returnFocus.current?.focus();
+      }
+    });
+    const retry = failure && !isFinalFailure(read?.error) && (
+      <Button
+        {...button}
+        ref={retryButton}
+        type="button"
+        loading={read?.loading === true}
+        onClick={() => hosted.reload(agent)}
+      >
         Retry
       </Button>
     );
@@ -494,7 +512,7 @@ function createAttentionComponents({
           />
         </>
       );
-    if (failure && !read?.loading)
+    if (failure)
       return (
         <div className="attention-agent">
           {problem(failure)}
