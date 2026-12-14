@@ -1396,27 +1396,46 @@ export type RemoteAgentType = Readonly<{
       }>,
     ): Promise<void>;
   }>;
-  /** Reads the agent's attention as its provider holds and runs it, for its
-   * owner to see. Without it, its agents show no attention. */
-  attention?(
-    input: Readonly<{ pubkey: string; community: string; signal: AbortSignal }>,
-  ): Promise<HostedAttention>;
+  /** Shows its owner the agent's attention as its provider holds and runs it.
+   * Without it, its agents show no attention. */
+  attention?: Readonly<{
+    read(
+      input: Readonly<{
+        pubkey: string;
+        community: string;
+        signal: AbortSignal;
+      }>,
+    ): Promise<HostedAttention>;
+    /** Names the account and sign-in `read` answers for, or undefined while
+     * there is none, when nothing is read. An answer holds only for the name
+     * it was read under. Absent, the provider has one session. */
+    session?(): string | undefined;
+    /** Calls `listener` when `session()` may answer differently. */
+    subscribe?(listener: () => void): () => void;
+  }>;
   /** Stops it and deletes its key. An agent already gone counts as removed. */
   remove(
     input: Readonly<{ pubkey: string; community: string; signal: AbortSignal }>,
   ): Promise<void>;
 }>;
 /** A hosted agent's attention as its provider shows it to the owner:
- * `shown` false when the provider shows none to this owner. Otherwise its
- * Interests and watches by slug, as an agent here holds them, and its timers'
- * run state by slug. */
+ * `shown` false when the provider shows none to this owner, as when it denies
+ * the read. Otherwise its Interests and watches by slug, as an agent here
+ * holds them, the ones it could not read, and its timers' run state by slug. */
 export type HostedAttention =
   | Readonly<{ shown: false }>
   | Readonly<{
       shown: true;
       attention: Readonly<Record<string, AttentionObject>>;
+      skipped?: Readonly<Record<string, SkippedObject>>;
       timers: Readonly<Record<string, TimerState>>;
     }>;
+/** A read of a hosted agent's attention, good only for its `key`: the
+ * provider's session and the agent's membership in its community. */
+export type HostedAttentionRead = Readonly<{
+  key: string;
+  read(signal?: AbortSignal): Promise<HostedAttention>;
+}>;
 /** A hosted agent's instructions, read and replaced through its provider. */
 export type HostedInstructions = Readonly<{
   get(signal?: AbortSignal): Promise<string>;
@@ -1940,6 +1959,9 @@ export type Agents = {
   /** Each mention an `interrupted` agent was working on, with its channel
    * when this device knows it. */
   interruptedTurns(agent: Agent): readonly InterruptedTurn[];
+  /** Whether a change of harness stopped some of an `interrupted` agent's
+   * turns, rather than Buzz closing or reloading. */
+  interruptedBySwitch(agent: Agent): boolean;
   /** Reads an `interrupted` agent's mentions from the relay, as Resume reads
    * them. Resume reads them again, so what it finds can differ. */
   readInterrupted(agent: Agent, signal: AbortSignal): Promise<RelayEvent[]>;
@@ -2043,12 +2065,16 @@ export type Agents = {
   /** Makes it an agent of `type` in every community it is in, keeping its
    * identity and attention. Its new config is the type's defaults with
    * whatever the old type carries and the new one adopts, or the reviewed
-   * destination draft; returns what of the old config stayed behind.
-   * Refused mid-turn. */
+   * destination draft, saved against the `base` its preview showed; returns
+   * what of the old config stayed behind. Once it can save, it stops any turn
+   * the agent is working on, in every community, leaving the mentions it
+   * stopped `interrupted` for the owner to resume. */
   retype(
     agent: AgentKey,
     type: string,
     change?: Readonly<{ config: unknown }>,
+    base?: ConfigBase,
+    onRevision?: (side: Side, revision: string) => void,
   ): Promise<readonly (keyof Carry)[]>;
   /** Stops it for good, leaves its channels and archives it in its
    * community, and only then deletes its record, key and settings. When that
@@ -2109,11 +2135,9 @@ export type Agents = {
    * with the agent's community connection. */
   hostedInstructions(agent: AgentKey): HostedInstructions | undefined;
   /** Reads a hosted agent's attention through its provider; undefined unless
-   * the agent is hosted here and its provider offers it. Each read stops
-   * with the agent's community connection. */
-  hostedAttention(
-    agent: AgentKey,
-  ): ((signal?: AbortSignal) => Promise<HostedAttention>) | undefined;
+   * the agent is hosted here, its provider offers it and has a session. Each
+   * read stops with the agent's community connection. */
+  hostedAttention(agent: AgentKey): HostedAttentionRead | undefined;
   /** Session controls are available only in the copy holding this agent. */
   sessionState(agent: AgentKey, place: SessionPlace): SessionState;
   session(
