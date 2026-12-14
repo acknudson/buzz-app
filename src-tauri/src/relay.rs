@@ -693,9 +693,11 @@ fn cancellable_read(method: &str, path: &str) -> bool {
 }
 
 /// The upload registry's semantics: a cancel may overtake its read IPC.
+/// Uncapped because each entry already holds an IPC call and a relay request
+/// the renderer admitted; a cap here would fail reads instead of bounding them.
 fn read_cancels() -> &'static Uploads {
     static CANCELS: OnceLock<Uploads> = OnceLock::new();
-    CANCELS.get_or_init(Uploads::default)
+    CANCELS.get_or_init(|| Uploads::with_limit(usize::MAX))
 }
 
 /// The relay narrows `kind` to `u16`, so 94472 would alias 28936 there:
@@ -1155,12 +1157,27 @@ struct UploadState {
     active: HashMap<String, oneshot::Sender<()>>,
     pending: HashMap<String, Instant>,
 }
-#[derive(Default)]
-pub(crate) struct Uploads(std::sync::Mutex<UploadState>);
+pub(crate) struct Uploads {
+    state: std::sync::Mutex<UploadState>,
+    limit: usize,
+}
+
+impl Default for Uploads {
+    fn default() -> Self {
+        Self::with_limit(64)
+    }
+}
 
 impl Uploads {
+    fn with_limit(limit: usize) -> Self {
+        Self {
+            state: Default::default(),
+            limit,
+        }
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, UploadState> {
-        self.0
+        self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -1174,7 +1191,7 @@ impl Uploads {
         if uploads.active.contains_key(id) {
             return Err("Upload is already in progress".into());
         }
-        if uploads.active.len() >= 64 {
+        if uploads.active.len() >= self.limit {
             return Err("Uploads are busy".into());
         }
         let (sender, receiver) = oneshot::channel();

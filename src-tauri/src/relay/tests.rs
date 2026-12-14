@@ -5152,6 +5152,43 @@ async fn finished_native_reads_release_their_cancel_slot() {
     }
 }
 
+#[tokio::test]
+async fn native_reads_beyond_the_upload_limit_run_together_and_cancel() {
+    // The renderer no longer queues reads, so a burst exceeds the 64 upload slots.
+    let ids: Vec<String> = (0..65)
+        .map(|read| format!("{read:08}-5555-4555-8555-555555555555"))
+        .collect();
+    let reads: Vec<_> = ids
+        .iter()
+        .cloned()
+        .map(|id| {
+            tokio::spawn(async move {
+                cancellable(Some(&id), "POST", "/query", std::future::pending()).await
+            })
+        })
+        .collect();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !ids
+            .iter()
+            .all(|id| read_cancels().lock().active.contains_key(id))
+        {
+            assert!(
+                reads.iter().all(|read| !read.is_finished()),
+                "a read failed to register"
+            );
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("all reads registered");
+    for id in &ids {
+        relay_http_cancel(id.clone()).unwrap();
+    }
+    for read in reads {
+        assert_eq!(read.await.unwrap().unwrap().status, CANCELLED_READ);
+    }
+}
+
 #[test]
 fn reaction_author_address_is_accepted_by_packaged_signing() {
     let event = EventTemplate {
