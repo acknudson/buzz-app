@@ -2,6 +2,7 @@ import type { FileCardAction, FileCardProps } from "../conversation/contracts";
 import { ContributionBoundary } from "../conversation/ContributionBoundary";
 import { useCopyFeedback } from "../../shared/CopyFeedback";
 import { writeClipboardText } from "../../shared/clipboard";
+import { useToastNotification } from "../../shared/design-system/ui/Toast";
 import {
   IconButton,
   type IconButtonProps,
@@ -14,7 +15,6 @@ import {
   CircleNotchIcon,
   DownloadIcon,
   FolderOpenIcon,
-  WarningCircleIcon,
 } from "../../shared/design-system/icons/index";
 import {
   ContextMenuRoot,
@@ -307,28 +307,28 @@ export function FileAttachment({
 /** A renderer's button on a preview card. The host writes and confirms a
  * copy itself, so every file card confirms it the same way. */
 function ExtraAction({ action }: { action: FileCardAction }) {
-  const { copied, failed, pending, copy, status } = useCopyFeedback({
-    reportsRefusal: true,
-  });
+  const { copied, pending, copy, status } = useCopyFeedback();
+  const notify = useToastNotification();
   const text = action.copy;
   return (
     <>
       <IconButton
         aria-label={action.label}
         title={action.label}
-        icon={
-          copied ? (
-            <CheckIcon aria-hidden="true" />
-          ) : failed ? (
-            <WarningCircleIcon aria-hidden="true" />
-          ) : (
-            action.icon
-          )
-        }
+        icon={copied ? <CheckIcon aria-hidden="true" /> : action.icon}
         disabled={pending}
         focusableWhenDisabled
+        // Keeps the card's buttons in view from the press until the check
+        // reverts, wherever the pointer goes. A refusal is a toast instead.
+        data-copy-holding={pending || copied || undefined}
         onClick={
-          text ? () => void copy(() => writeActionText(text)) : action.onClick
+          text
+            ? () =>
+                void copy(() => writeActionText(text)).then((result) => {
+                  if (result === "failed")
+                    notify("Couldn’t copy. Try again.", "error");
+                })
+            : action.onClick
         }
       />
       {text && status}

@@ -18,6 +18,7 @@ import {
 } from "./native-download";
 import { FileAttachment, formatFileSize } from "./FileAttachment";
 import { writeClipboardText } from "../../shared/clipboard";
+import { ToastProvider } from "../../shared/design-system/ui/Toast";
 
 vi.mock("../../shared/clipboard", () => ({ writeClipboardText: vi.fn() }));
 vi.mock("./native-download", () => ({
@@ -214,6 +215,31 @@ it("keeps preview, a plugin's action and native download as separate keyboard ac
   expect(downloadNativeMedia).toHaveBeenCalledWith(nativeSource, "report.pdf");
   expect(preview).toHaveBeenCalledOnce();
   expect(await screen.findByText("Saved to Downloads")).toBeInTheDocument();
+});
+
+it("says in a toast when a renderer's copy fails, keeping the button's name", async () => {
+  render(
+    <FileAttachment
+      attachment={{
+        url: "https://relay.test/file",
+        kind: "file",
+        name: "notes.md",
+      }}
+      source={nativeSource}
+      onOpenLink={() => false}
+      onPreview={() => {}}
+      action={{
+        label: "Copy text",
+        icon: <span />,
+        copy: () => Promise.reject(new Error("unreadable")),
+      }}
+    />,
+    { wrapper: ToastProvider },
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Copy text" }));
+  expect(await screen.findByText("Couldn’t copy. Try again.")).toBeVisible();
+  expect(writeClipboardText).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Copy text" })).toBeEnabled();
 });
 
 it("keeps preview and download when a renderer's action icon throws", () => {

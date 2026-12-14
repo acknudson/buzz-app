@@ -116,8 +116,8 @@ export type FileCardAction = Readonly<{
     | Readonly<{
         /** The text to copy. The host writes it and confirms it, as every
          * host copy button does: a check and a "Copied" announcement for
-         * 1.5 seconds, or a warning and "Couldn’t copy" when this rejects
-         * or the write fails. */
+         * 1.5 seconds, or an error toast when this rejects or the write
+         * fails. */
         copy(): string | Promise<string>;
         onClick?: undefined;
       }>
