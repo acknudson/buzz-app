@@ -17,7 +17,9 @@ import {
   subscribeSavedDownloads,
 } from "./native-download";
 import { FileAttachment, formatFileSize } from "./FileAttachment";
+import { writeClipboardText } from "../../shared/clipboard";
 
+vi.mock("../../shared/clipboard", () => ({ writeClipboardText: vi.fn() }));
 vi.mock("./native-download", () => ({
   downloadNativeMedia: vi.fn(),
   openSavedDownload: vi.fn(),
@@ -167,8 +169,9 @@ const nativeSource = `buzz-media://localhost/${encodeURIComponent(`https://relay
 
 it("keeps preview, a plugin's action and native download as separate keyboard actions", async () => {
   vi.mocked(downloadNativeMedia).mockClear().mockResolvedValue(undefined);
+  vi.mocked(writeClipboardText).mockResolvedValue(undefined);
   const preview = vi.fn();
-  const copy = vi.fn();
+  const copy = vi.fn(async () => "# Report");
   render(
     <FileAttachment
       attachment={{
@@ -181,7 +184,7 @@ it("keeps preview, a plugin's action and native download as separate keyboard ac
       onOpenLink={() => false}
       onPreview={preview}
       typeLabel="PDF"
-      action={{ label: "Copy text", icon: <span />, onClick: copy }}
+      action={{ label: "Copy text", icon: <span />, copy }}
     />,
   );
   const user = userEvent.setup();
@@ -195,7 +198,12 @@ it("keeps preview, a plugin's action and native download as separate keyboard ac
   await user.tab();
   expect(screen.getByRole("button", { name: "Copy text" })).toHaveFocus();
   await user.keyboard("{Enter}");
-  expect(copy).toHaveBeenCalledOnce();
+  // The host writes the renderer's text and confirms it, keeping the name.
+  await waitFor(() =>
+    expect(writeClipboardText).toHaveBeenCalledWith("# Report"),
+  );
+  expect(await screen.findByText("Copied")).toHaveAttribute("role", "status");
+  expect(screen.getByRole("button", { name: "Copy text" })).toHaveFocus();
   expect(preview).toHaveBeenCalledOnce();
   await user.tab();
   expect(
@@ -206,6 +214,33 @@ it("keeps preview, a plugin's action and native download as separate keyboard ac
   expect(downloadNativeMedia).toHaveBeenCalledWith(nativeSource, "report.pdf");
   expect(preview).toHaveBeenCalledOnce();
   expect(await screen.findByText("Saved to Downloads")).toBeInTheDocument();
+});
+
+it("keeps preview and download when a renderer's action icon throws", () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const Broken = () => {
+    throw new Error("icon failed");
+  };
+  render(
+    <FileAttachment
+      attachment={{
+        url: "https://relay.test/file",
+        kind: "file",
+        name: "report.pdf",
+      }}
+      source={nativeSource}
+      onOpenLink={() => false}
+      onPreview={() => {}}
+      action={{ label: "Show files", icon: <Broken />, onClick() {} }}
+    />,
+  );
+  expect(
+    screen.getByRole("button", { name: "Preview report.pdf" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Download report.pdf" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Show files" })).toBeNull();
 });
 
 it("downloads authenticated native documents through the host without navigating", async () => {

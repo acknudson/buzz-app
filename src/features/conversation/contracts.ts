@@ -101,20 +101,27 @@ export type FileCardProps = Readonly<{
   onPreview?: (() => void) | undefined;
   typeLabel?: string | undefined;
   /** One more button on a card with `onPreview`, before Download, drawn
-   * like Download, such as Copy or Show files. The renderer decides when it
-   * shows and what it does; the host only draws it and calls `onClick`.
-   * `label` is the button's accessible name, so keep it stable and show a
-   * result by swapping `icon`, with the renderer's own empty, hidden
-   * `role="status"` with `data-copy-skip` beside the card saying what
-   * happened. Hosts without `FileCardComponent.supportsAction` leave it
-   * out. */
+   * like it, such as Copy or Show files. The renderer decides when it shows
+   * and what it does. Hosts without `FileCardComponent.supportsAction`
+   * leave it out. */
   action?: FileCardAction | undefined;
 }>;
 export type FileCardAction = Readonly<{
+  /** The button's accessible name and tooltip. It never changes. */
   label: string;
   icon: ReactElement;
-  onClick(): void;
-}>;
+}> &
+  (
+    | Readonly<{ onClick(): void; copy?: undefined }>
+    | Readonly<{
+        /** The text to copy. The host writes it and confirms it, as every
+         * host copy button does: a check and a "Copied" announcement for
+         * 1.5 seconds, or a warning and "Couldn’t copy" when this rejects
+         * or the write fails. */
+        copy(): string | Promise<string>;
+        onClick?: undefined;
+      }>
+  );
 /** The host's file card, as attachment renderers receive it. */
 export type FileCardComponent = ComponentType<FileCardProps> &
   Readonly<{

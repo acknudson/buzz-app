@@ -771,20 +771,15 @@ apply. Photos and videos stay out of the rail, above it. Like `SmallCard`,
 this needs Buzz 1.0.16, so set `"minBuzzVersion": "1.0.16"`.
 
 A renderer that draws the host's `FileCard` and passes `onPreview` can add one
-button before Download with `action: { label, icon, onClick }`, such as Copy
-for a text file or Show files for an archive. The host draws it like Download.
-`label` is its accessible name, so keep it stable: show a result by swapping
-`icon`, such as to a check after copying, and say it in a status beside the
-card. Render that status empty from the start, hidden and out of copied
-selections, as the host's own download status is:
+button before Download with `action`, such as Copy for a text file or Show
+files for an archive. The host draws it like Download, and both show on hover
+or keyboard focus. `label` is the button's name and tooltip. For a copy, pass
+`copy` returning the text, and the host writes it and confirms it as every
+copy button does. Otherwise pass `onClick`:
 
 ```tsx
-<>
-  <FileCard {...props} action={{ label: "Copy text", icon, onClick: copy }} />
-  <span role="status" className="sr-only" data-copy-skip>
-    {copied ? "Copied" : ""}
-  </span>
-</>
+<FileCard {...props} action={{ label: "Copy text", icon: <CopyIcon />, copy: () => text }} />
+<FileCard {...props} action={{ label: "Show files", icon: <FolderIcon />, onClick: showFiles }} />
 ```
 
 Check `FileCard.supportsAction` first; a host without it ignores `action`, so

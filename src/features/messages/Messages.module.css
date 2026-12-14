@@ -1651,13 +1651,19 @@ html[data-keyboard-navigation] .fileAttachment:focus-visible {
   flex: 1;
   min-width: 0;
 }
-.fileDownloadAction {
-  display: flex;
-  align-self: stretch;
-}
-.fileExtraAction {
+.filePreviewActions {
   display: flex;
   flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline-end: var(--space-2);
+}
+/* Shown on hover or keyboard focus where a pointer can hover; always on
+   touch screens, which can't. */
+@media (hover: hover) and (pointer: fine) {
+  .filePreviewAttachment:not(:hover, :has(:focus-visible)) .filePreviewActions {
+    opacity: 0;
+  }
 }
 .audioAttachment {
   flex-wrap: wrap;

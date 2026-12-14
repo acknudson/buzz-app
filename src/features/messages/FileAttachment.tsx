@@ -1,4 +1,7 @@
-import type { FileCardProps } from "../conversation/contracts";
+import type { FileCardAction, FileCardProps } from "../conversation/contracts";
+import { ContributionBoundary } from "../conversation/ContributionBoundary";
+import { useCopyFeedback } from "../../shared/CopyFeedback";
+import { writeClipboardText } from "../../shared/clipboard";
 import {
   IconButton,
   type IconButtonProps,
@@ -11,6 +14,7 @@ import {
   CircleNotchIcon,
   DownloadIcon,
   FolderOpenIcon,
+  WarningCircleIcon,
 } from "../../shared/design-system/icons/index";
 import {
   ContextMenuRoot,
@@ -121,7 +125,6 @@ export function FileAttachment({
           ) : (
             <DownloadIcon aria-hidden="true" />
           ),
-        shape: "row-end",
       } satisfies IconButtonProps;
       return (
         <div className={styles.filePreviewAttachment}>
@@ -163,17 +166,14 @@ export function FileAttachment({
               onClick={onPreview}
             />
           </div>
-          {extra && (
-            <span className={styles.fileExtraAction} data-copy-skip>
-              <IconButton
-                aria-label={extra.label}
-                title={extra.label}
-                icon={extra.icon}
-                onClick={extra.onClick}
-              />
-            </span>
-          )}
-          <span className={styles.fileDownloadAction}>
+          {/* Out of a copied selection too, with any status text inside. */}
+          <span className={styles.filePreviewActions} data-copy-skip>
+            {extra && (
+              // A renderer's button can only break itself.
+              <ContributionBoundary fallback={null} resetIdentity={extra}>
+                <ExtraAction action={extra} />
+              </ContributionBoundary>
+            )}
             {nativeSource ? (
               <IconButton
                 {...action}
@@ -302,6 +302,46 @@ export function FileAttachment({
       {content()}
     </a>
   );
+}
+
+/** A renderer's button on a preview card. The host writes and confirms a
+ * copy itself, so every file card confirms it the same way. */
+function ExtraAction({ action }: { action: FileCardAction }) {
+  const { copied, failed, pending, copy, status } = useCopyFeedback({
+    reportsRefusal: true,
+  });
+  const text = action.copy;
+  return (
+    <>
+      <IconButton
+        aria-label={action.label}
+        title={action.label}
+        icon={
+          copied ? (
+            <CheckIcon aria-hidden="true" />
+          ) : failed ? (
+            <WarningCircleIcon aria-hidden="true" />
+          ) : (
+            action.icon
+          )
+        }
+        disabled={pending}
+        focusableWhenDisabled
+        onClick={
+          text ? () => void copy(() => writeActionText(text)) : action.onClick
+        }
+      />
+      {text && status}
+    </>
+  );
+}
+
+function writeActionText(text: () => string | Promise<string>) {
+  // Written at once when it can be, while the click still counts as the user's.
+  const value = text();
+  return typeof value === "string"
+    ? writeClipboardText(value)
+    : value.then(writeClipboardText);
 }
 
 // Marks this host as drawing `FileCardProps.action`.
