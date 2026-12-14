@@ -602,17 +602,28 @@ export function EditableInput({
   } | null>(null);
 
   useLayoutEffect(() => {
-    const document = mount.current?.ownerDocument;
-    if (!document) return;
+    const root = mount.current;
+    const document = root?.ownerDocument;
+    if (!root || !document) return;
+    // A drag that sweeps a selection across chips keeps their artwork; a
+    // press on a chip's remove X is not a selection. Native, since a token's
+    // portal is not a React child of the editor and its presses skip the
+    // editor's React handlers.
+    const select = (event: PointerEvent) => {
+      if (!(event.target as Element | null)?.closest?.(".inline-chip-remove"))
+        root.setAttribute("data-pointer-selecting", "");
+    };
     const release = () => {
       pointing.current = false;
-      mount.current?.removeAttribute("data-pointer-selecting");
+      root.removeAttribute("data-pointer-selecting");
     };
+    root.addEventListener("pointerdown", select);
     document.addEventListener("pointerup", release);
     document.addEventListener("pointercancel", release);
     document.defaultView?.addEventListener("blur", release);
     return () => {
       release();
+      root.removeEventListener("pointerdown", select);
       document.removeEventListener("pointerup", release);
       document.removeEventListener("pointercancel", release);
       document.defaultView?.removeEventListener("blur", release);
@@ -3857,15 +3868,10 @@ export function EditableInput({
         className={`ProseMirror ${styles.input ?? ""}`}
         onPointerDown={(event) => {
           pointing.current = true;
-          // A drag that sweeps a selection across chips keeps their artwork;
-          // a press on a chip's remove X is not a selection.
-          if (!(event.target as Element).closest?.(".inline-chip-remove"))
-            event.currentTarget.setAttribute("data-pointer-selecting", "");
           events.onPointerDown?.(event as never);
         }}
         onPointerUp={(event) => {
           pointing.current = false;
-          event.currentTarget.removeAttribute("data-pointer-selecting");
           events.onPointerUp?.(event as never);
         }}
         onFocus={(event) => {

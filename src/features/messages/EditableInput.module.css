@@ -44,10 +44,12 @@ html[data-keyboard-navigation] .input:focus-visible:not([aria-disabled]) {
 .input[data-selection-inside] .token[data-editor-selected] * {
   color: inherit;
 }
-/* A chip's remove X keeps its own hover and pressed fill when selected. */
+/* A chip's remove X keeps its own hover and pressed fill when selected. It
+   carries the design system's unhashed class, so match it by attribute, which
+   CSS Modules leaves alone. */
 .input[data-selection-inside]
   .token[data-editor-selected]
-  *:not(.inline-chip-remove) {
+  *:not([class~="inline-chip-remove"]) {
   background-color: transparent;
 }
 /* A token paints its own selected state above. Its native selection colour is

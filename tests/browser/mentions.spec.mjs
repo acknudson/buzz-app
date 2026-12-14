@@ -340,6 +340,28 @@ test("actual composer selects namesakes by exact key, publishes channel/reply ta
       .first()
       .locator(".inline-chip-remove"),
   ).toBeVisible();
+  // A sweep that begins on a chip's label counts too, though the chip's
+  // portal sits outside the editor's React tree.
+  const secondChip = await input.locator(".inline-chip").nth(1).boundingBox();
+  await page.mouse.move(
+    secondChip.x + secondChip.width - 4,
+    secondChip.y + secondChip.height / 2,
+  );
+  await page.mouse.down();
+  await expect(input).toHaveAttribute("data-pointer-selecting", "");
+  await page.mouse.move(
+    firstChip.x + firstChip.width / 2,
+    firstChip.y + firstChip.height / 2,
+    { steps: 8 },
+  );
+  for (const remove of await input.locator(".inline-chip-remove").all())
+    await expect(remove).toBeHidden();
+  await page.mouse.up();
+  await expect(input).not.toHaveAttribute("data-pointer-selecting");
+  await page.mouse.move(
+    sweepFrom.x + sweepFrom.width - 4,
+    sweepFrom.y + sweepFrom.height - 4,
+  );
   await expect(input).toHaveJSProperty("value", "@Honey @Honey 😀 ");
   await chip.hover();
   await chip.click();
