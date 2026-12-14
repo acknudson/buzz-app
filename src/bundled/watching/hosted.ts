@@ -64,12 +64,22 @@ export function createHostedAttention(agents: Context["agents"]) {
       controller,
     });
     notify();
+    // A handle the host made stale rejects with an AbortError: drop that read
+    // and ask the host for a fresh handle, with no error shown.
+    const drop = () => {
+      if (disposed || reads.get(key)?.controller !== controller) return;
+      if (kept) reads.set(key, { result: kept, loading: false, at: 0 });
+      else reads.delete(key);
+      notify();
+    };
     // A provider may throw before it returns a promise.
     new Promise<HostedAttention>((resolve) =>
       resolve(source.read(controller.signal)),
     ).then(
       (result) => settle({ result, loading: false }),
       (error: unknown) => {
+        if ((error as { name?: unknown } | null)?.name === "AbortError")
+          return drop();
         const result = reads.get(key)?.result;
         settle({ ...(result && { result }), error, loading: false });
       },

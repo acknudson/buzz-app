@@ -996,6 +996,33 @@ change.
   can tag. Any other answer, or a throw, passes to the next.
 - Older hosts lack the method, so call it as `registerComposerDefault?.()`.
 
+## Attention of hosted agents
+
+A hosted agent type (one with `remote`) can show its agents' Interests and
+watches in Watching by adding `remote.attention`. Other plugins read it with
+`ctx.agents.hostedAttention(agentKey)`.
+
+- `read({ pubkey, community, signal })` answers `{ shown: false }` when the
+  provider shows this owner nothing, such as when it denies the read. Otherwise
+  it answers `{ shown: true, attention, skipped?, timers }`, keyed by slug as
+  an agent here holds them. Buzz stops `signal` with the agent's community
+  connection.
+- `session()` names the signed-in account, or answers `undefined` while there
+  is none; then Buzz offers no attention. Leave it out when the provider has one
+  session. Call the `subscribe` listener whenever `session()` may answer
+  differently.
+- `hostedAttention(agentKey)` answers `undefined` unless the agent is hosted
+  here, set up, and its provider offers attention. It returns `{ key, read }`.
+  `key` stays the same while the session, the agent's type and its membership
+  in the community stay the same. Cache what `read` answers by `key`, and drop
+  anything cached under another key.
+- Don't keep a handle across a change. Once the key would differ, `read` of the
+  old handle rejects with an `AbortError` and calls the provider no more. Treat
+  that as a dropped read, not a failure.
+- Older hosts ignore `remote.attention` and lack `hostedAttention`. Call it as
+  `ctx.agents.hostedAttention?.(agentKey)` and treat a missing method as no
+  attention.
+
 ## Embedded New chat
 
 Pass the page's navigation visit and any initial workspace or agent to

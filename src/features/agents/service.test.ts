@@ -19393,6 +19393,90 @@ it("reads a hosted agent's attention through its provider, for one session and c
   expect(service.hostedAttention("f".repeat(64))).toBeUndefined();
 });
 
+/** A hosted agent whose provider reads attention under a switchable account. */
+async function attended() {
+  const fixture = await setup();
+  const { type, remote } = cloud();
+  const account: { name: string | undefined } = { name: "account-a" };
+  const read = vi.fn(
+    async (_: { pubkey: string; community: string; signal: AbortSignal }) => ({
+      shown: false as const,
+    }),
+  );
+  fixture.plugin.agents.register({
+    ...type,
+    remote: {
+      ...remote,
+      attention: { read, session: () => account.name },
+    },
+  });
+  await fixture.service.create({ type: "example/cloud", name: "Sky" });
+  return { ...fixture, account, read };
+}
+
+it("rejects a saved attention read once its community is no longer selected", async () => {
+  const { service, read, second, select } = await attended();
+  const saved = service.hostedAttention(hostedKey);
+  second.listed.push(
+    record(hostedKey, {
+      tags: [
+        ["d", hostedKey],
+        ["runtime", "example/cloud"],
+      ],
+    }),
+  );
+  select(second.origin);
+  await vi.waitFor(() =>
+    expect(service.find(hostedKey)?.relay).toBe("wss://other.example.test"),
+  );
+  // The same agent in the other community is another membership.
+  expect(service.hostedAttention(hostedKey)?.key).not.toBe(saved?.key);
+  await expect(saved?.read()).rejects.toMatchObject({ name: "AbortError" });
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("rejects a saved attention read after its provider signs out", async () => {
+  const { service, read, account } = await attended();
+  const saved = service.hostedAttention(hostedKey);
+  account.name = undefined;
+  await expect(saved?.read()).rejects.toMatchObject({ name: "AbortError" });
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("rejects an attention read whose account changes while it is pending", async () => {
+  const { service, read, account } = await attended();
+  let answer = () => {};
+  read.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        answer = () => resolve({ shown: false as const });
+      }),
+  );
+  const pending = service.hostedAttention(hostedKey)?.read();
+  await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+  account.name = "account-b";
+  answer();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+});
+
+it("offers no attention for a hosted agent whose setup is unfinished", async () => {
+  const { service, plugin } = await setup();
+  const { type, remote } = cloud();
+  plugin.agents.register({
+    ...type,
+    remote: {
+      ...remote,
+      attention: { read: vi.fn(async () => ({ shown: false as const })) },
+    },
+  });
+  remote.activate.mockRejectedValueOnce(new Error("provider down"));
+  await expect(
+    service.create({ type: "example/cloud", name: "Sky" }),
+  ).rejects.toThrow("provider down");
+  expect(service.find(hostedKey)?.unfinished).toBe(true);
+  expect(service.hostedAttention(hostedKey)).toBeUndefined();
+});
+
 it("offers no attention for a hosted agent whose provider has none", async () => {
   const { service, plugin } = await setup();
   plugin.agents.register(cloud().type);

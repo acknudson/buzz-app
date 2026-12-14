@@ -1951,6 +1951,17 @@ it("reads a hosted agent's attention again on Retry after a failure", async () =
   expect(hostedAttention).toHaveBeenCalledTimes(2);
 });
 
+it("drops a hosted read from a stale handle and reads again with no error", async () => {
+  const read = vi
+    .fn<() => Promise<unknown>>()
+    .mockRejectedValueOnce(new DOMException("Stale", "AbortError"))
+    .mockResolvedValue(hostedAnswer);
+  renderHosted(read);
+  expect(await screen.findByRole("heading", { name: "digest" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
 it("settles a hosted read that throws at once as an error to retry", async () => {
   renderHosted(() => {
     throw new Error("Finish the agent's setup first");

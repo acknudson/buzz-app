@@ -336,6 +336,7 @@ import type {
   GatewayHarnessSource,
   HandoffSource,
   HostedAgentType,
+  HostedAttention,
   HostedAttentionRead,
   HostedInstructions,
   Models,
@@ -5286,21 +5287,51 @@ export class AgentsService extends Service implements Agents {
   }
   hostedAttention(key: AgentKey): HostedAttentionRead | undefined {
     const agent = this.hostedEntry(key);
-    const provider = this.types().find((entry) => entry.key === agent?.type)
+    if (!agent || agent.unfinished) return undefined;
+    const provider = this.types().find((entry) => entry.key === agent.type)
       ?.remote?.attention;
-    const session = provider?.session ? provider.session() : "";
-    if (!agent || !provider || session === undefined) return undefined;
+    const binding = this.bindingOf(agent);
+    const sessionOf = () => (provider?.session ? provider.session() : "");
+    const session = sessionOf();
+    if (!provider || !binding || session === undefined) return undefined;
+    // Whether the agent, its provider and session, and its community's
+    // connection are still the ones this handle was made for.
+    const current = () =>
+      sessionOf() === session &&
+      this.types().find((entry) => entry.key === agent.type)?.remote
+        ?.attention === provider &&
+      this.state.agents.some(
+        (entry) =>
+          entry.place === "hosted" &&
+          !entry.unfinished &&
+          entry.key === agent.key &&
+          entry.relay === agent.relay &&
+          entry.type === agent.type &&
+          this.bindingOf(entry) === binding,
+      );
+    const stale = () =>
+      new DOMException(
+        "The agent's attention is no longer current",
+        "AbortError",
+      );
     return {
-      key: JSON.stringify([session, agent.key, agent.relay]),
+      key: JSON.stringify([session, agent.type, agent.key, agent.relay]),
       read: async (signal) => {
-        const { agent, binding } = this.hosted(key);
-        return provider.read({
-          pubkey: agent.pubkey,
-          community: agent.relay,
-          signal: signal
-            ? AbortSignal.any([signal, binding.controller.signal])
-            : binding.controller.signal,
-        });
+        if (!current()) throw stale();
+        let read: HostedAttention;
+        try {
+          read = await provider.read({
+            pubkey: agent.pubkey,
+            community: agent.relay,
+            signal: signal
+              ? AbortSignal.any([signal, binding.controller.signal])
+              : binding.controller.signal,
+          });
+        } catch (error) {
+          throw current() ? error : stale();
+        }
+        if (!current()) throw stale();
+        return read;
       },
     };
   }
