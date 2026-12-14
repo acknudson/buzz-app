@@ -13,20 +13,42 @@ const timer = {
   expires_at: null,
 };
 
+const SCHEMA = "agent-attention/v1";
+const row = (slug: string, value: unknown, schema = SCHEMA) => ({
+  slug,
+  schema,
+  value_json: JSON.stringify({ schema, slug, value }),
+});
+
 it("reads Builderlab's attention, leaving out objects that fail their checks", () => {
   expect(
     hostedAttention({
       shown: true,
       objects: [
-        { slug: "interest/digest", value_json: JSON.stringify(interest) },
+        row("interest/digest", interest),
         {
-          slug: "watch/daily",
-          value_json: JSON.stringify(timer),
+          ...row("watch/daily", timer),
           // Proto JSON sends int64 as a string.
-          timer: { status: "armed", used: "2", next_due_at: "1767398400000" },
+          timer_status: {
+            status: "armed",
+            used: "2",
+            next_due_at: "1767398400000",
+          },
         },
-        { slug: "watch/bad", value_json: JSON.stringify({ type: "nope" }) },
-        { slug: "watch/broken", value_json: "{" },
+        row("watch/bad", { type: "nope" }),
+        { slug: "watch/broken", schema: SCHEMA, value_json: "{" },
+        // A schema this app doesn't know, e.g. a later calendar timer.
+        row("watch/calendar", timer, "agent-attention/v2"),
+        // The two schemas must agree.
+        { ...row("watch/mismatch", timer), schema: "agent-attention/v2" },
+        // The record must name the row's slug.
+        { ...row("watch/other", timer), slug: "watch/elsewhere" },
+        // A bare value, without the record envelope.
+        {
+          slug: "watch/bare",
+          schema: SCHEMA,
+          value_json: JSON.stringify(timer),
+        },
       ],
     }),
   ).toEqual({
