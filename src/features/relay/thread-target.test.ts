@@ -329,12 +329,13 @@ it.each([
       if (!read) throw new Error("Expected an early read");
       return read;
     };
-    // The target, its overlays, and the named root's thread all leave together.
+    // The target, its overlays, and the named root's thread all leave
+    // together, the target's reads first so a busy reader serves them first.
     const target = find((filter) => filter.ids?.[0] === reply.id);
     const overlays = find((filter) => !!filter["#e"]?.includes(reply.id));
     const namedRoot = find((filter) => filter.ids?.[0] === named.id);
     const namedWindow = find((filter) => !!filter.thread_window);
-    expect(sent).toHaveLength(4);
+    expect(sent).toEqual([target, overlays, namedRoot, namedWindow]);
     namedRoot.respond([named]);
     // Older replies remain, so a reply kept across the opening that this
     // window lacks would page toward it.
