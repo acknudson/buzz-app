@@ -1,8 +1,7 @@
 import { transientStatus } from "../../../features/relay/errors";
 import { terminalOutcome } from "../../../features/agents/observer";
 import { retryRead } from "../../../features/relay/read-retry";
-import { getVersion } from "@tauri-apps/api/app";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { nativeIdentityEnabled } from "../../../features/identity/service";
 import type {
   HostResponse,
@@ -162,15 +161,6 @@ const LINK_ERRORS: Record<string, string> = {
 // of one sign-in; they share one binding attempt.
 const linking = new WeakMap<Credential, Promise<void>>();
 
-/** Carries this app's version, which Builderlab records. */
-const APP_VERSION_HEADER = "X-Buzz-App-Version";
-/** This app's version; none outside the desktop app. */
-let appVersion: Promise<string | undefined> | undefined;
-const version = () =>
-  (appVersion ??= isTauri()
-    ? getVersion().catch(() => undefined)
-    : Promise.resolve(undefined));
-
 export function createAgentClient(
   session: BuilderlabSession,
   // Without native identity (the dev viewer), owner proofs come from the
@@ -207,7 +197,6 @@ export function createAgentClient(
     path: string,
     body: unknown,
     signal: AbortSignal,
-    headers?: Readonly<Record<string, string>>,
   ): Promise<Record<string, unknown>> {
     signal.throwIfAborted();
     const credential = await remoteCredential(
@@ -220,7 +209,6 @@ export function createAgentClient(
         path: `/v3/beekeeper/${path}`,
         method: "POST",
         headers: {
-          ...headers,
           Accept: "application/json",
           "Content-Type": "application/json",
         },
@@ -261,14 +249,13 @@ export function createAgentClient(
       | "get-agent-attention",
     body: unknown,
     signal: AbortSignal,
-    headers?: Readonly<Record<string, string>>,
   ) {
     signal.throwIfAborted();
     const credential = session.credential();
     return retryRead(
       (signal) => {
         check(credential, signal);
-        return request(path, body, signal, headers);
+        return request(path, body, signal);
       },
       signal,
       isRetryableAgentRead,
@@ -690,7 +677,6 @@ export function createAgentClient(
       community: string,
       signal: AbortSignal,
     ): Promise<HostedAttention> {
-      const appVersion = await version();
       const result = await readRequest(
         "get-agent-attention",
         {
@@ -699,7 +685,6 @@ export function createAgentClient(
           community: communityHost(community),
         },
         signal,
-        appVersion ? { [APP_VERSION_HEADER]: appVersion } : undefined,
       );
       return hostedAttention(result);
     },
