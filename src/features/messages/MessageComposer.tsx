@@ -4817,12 +4817,14 @@ function Composer({
   const queuedCommands = useLatestCallbacks({ onEdit: startQueuedEdit });
   const leadingCommands = useLatestCallbacks({
     /** Every remove X, a toolbar avatar's or a chip's own, removes one
-     * recipient the same way. A routed Solo chat with others still addressed
-     * unchecks it, which also drops its tag; anywhere else, or for a
+     * recipient the same way. In a routed Solo chat, an addressed agent with
+     * another agent left to address the draft, tagged or picked, is
+     * unchecked, which also drops its tag; anywhere else, or for a
      * reference, the tag alone goes. */
     removeMention: (pubkey: string) => {
+      const others = (person: MentionRecipient) => person.pubkey !== pubkey;
       const person =
-        routing && addressed.length > 1
+        routing && (addressed.some(others) || routed.some(others))
           ? addressed.find((item) => item.pubkey === pubkey)
           : undefined;
       if (person) audience?.toggle(person);

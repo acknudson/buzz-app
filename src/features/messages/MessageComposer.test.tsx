@@ -16841,6 +16841,38 @@ for (const [title, pill] of [
       expect(h.messages.send.mock.calls.at(-1)?.[2]).toEqual([third]);
     });
 
+it("a lone opening tag's X unchecks that agent from a pill of several", async () => {
+  writeView("scope", "draft:channel", {
+    text: "@Bea hi",
+    recipients: [{ pubkey: second.pubkey, name: "Bea", start: 0, end: 4 }],
+  });
+  writeView("scope", "draft:channel:agents", [
+    { pubkey: first.pubkey, name: "Ada" },
+    { pubkey: second.pubkey, name: "Bea" },
+  ]);
+  const { h, sendingTo } = mountSoloAgents({
+    members: [first.pubkey, second.pubkey],
+    unpicked: true,
+  });
+  h.setLibrary([first, second]);
+  h.setProfiles(
+    new Map([
+      [first.pubkey, { name: "Ada", isAgent: true }],
+      [second.pubkey, { name: "Bea", isAgent: true }],
+    ]),
+  );
+  expect(sendingTo("Bea")).toBeInTheDocument();
+  await h.user.click(
+    within(h.input()).getByRole("button", { name: "Remove mention Bea" }),
+  );
+  expect(h.input()).toHaveValue("hi");
+  // Bea leaves the pill with her tag, so the pill does not bring her back.
+  expect(sendingTo("Ada")).toBeInTheDocument();
+  h.submit();
+  await waitFor(() => expect(h.messages.send).toHaveBeenCalledOnce());
+  expect(h.messages.send.mock.calls.at(-1)?.[2]).toEqual([first.pubkey]);
+});
+
 it("unchecking the pill's only agent, which the text also tags, changes nothing", async () => {
   writeView("scope", "draft:channel", {
     text: "Ask @Ada now",

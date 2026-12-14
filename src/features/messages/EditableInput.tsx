@@ -1487,20 +1487,27 @@ export function EditableInput({
         tr.delete(source.position(person.start), source.position(end, -1));
       }
     };
-    /** The chip's X: the mention leaves the draft, not just its tag. */
-    const removeRecipient = (pubkey: string) => {
-      if (!editable() || composing.current || editor.composing) return;
-      const tr = closeHistory(editor.state.tr);
-      deleteMentions(tr, projection(), (key) => key === pubkey);
-      if (!tr.docChanged) return;
+    /** Applies a change to the draft's mentions, opened with closeHistory,
+     * as one undo step: the caret and stored marks carry over, and typing
+     * right after is a step of its own, as after a quote. */
+    const commitMentions = (tr: Transaction) => {
       tr.setSelection(editor.state.selection.map(tr.doc, tr.mapping));
       if (editor.state.storedMarks)
         tr.setStoredMarks(
           tr.selection.$from.parent.type.allowedMarks(editor.state.storedMarks),
         );
+      const before = editor.state;
       editor.dispatch(tr);
-      // Typing after the removal is its own undo step, as after a quote.
+      if (editor.state === before) return false;
       separateHistory = true;
+      return true;
+    };
+    /** The chip's X: the mention leaves the draft, not just its tag. */
+    const removeRecipient = (pubkey: string) => {
+      if (!editable() || composing.current || editor.composing) return;
+      const tr = closeHistory(editor.state.tr);
+      deleteMentions(tr, projection(), (key) => key === pubkey);
+      if (tr.docChanged) commitMentions(tr);
     };
     const replaceRecipients = (recipients: readonly MentionRecipient[]) => {
       if (!editable() || composing.current || editor.composing) return false;
@@ -1544,14 +1551,7 @@ export function EditableInput({
         current.current.serializeDraft(next).length > current.current.maxLength
       )
         return false;
-      tr.setSelection(editor.state.selection.map(tr.doc, tr.mapping));
-      if (editor.state.storedMarks)
-        tr.setStoredMarks(
-          tr.selection.$from.parent.type.allowedMarks(editor.state.storedMarks),
-        );
-      const before = editor.state;
-      editor.dispatch(tr);
-      return editor.state !== before;
+      return commitMentions(tr);
     };
     /** The typed `@name` becomes one atom the host resolves later: one undo
      * step, like a selected mention, and the caret moves past the key that
